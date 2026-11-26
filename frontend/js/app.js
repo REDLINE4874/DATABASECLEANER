@@ -54,7 +54,7 @@ function setTheme(t) {
   try { localStorage.setItem('dc-theme', t); } catch { /* almacenamiento no disponible */ }
 }
 let saved = null; try { saved = localStorage.getItem('dc-theme'); } catch { /* ignorar */ }
-setTheme(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+setTheme(saved || 'dark');
 $('theme-toggle')?.addEventListener('theme-change', event => setTheme(event.detail.theme));
 $('empty-import-btn')?.addEventListener('click', () => $('load-base-btn')?.click());
 $('empty-guide-btn')?.addEventListener('click', () => notify('info', 'Flujo recomendado: importar CSV → revisar delimitadores y filas → limpiar duplicados y columnas → exportar el resultado.'));
@@ -351,11 +351,12 @@ $('export-btn').onclick = async () => {
       notify('info', 'El navegador usará su descarga habitual y la ubicación configurada.');
     }
   } else notify('info', 'El navegador guardará el archivo con su descarga habitual y su configuración de ubicación.');
-  const blob = p.format === 'xlsx'
-    ? toXlsx(p.columns, t.rows, { header: p.header, sheetName: t.name })
-    : new Blob([toCsv(p.columns, t.rows, p)], { type: 'text/csv;charset=utf-8' });
-  try { await saveFile(blob, filename, fileHandle); }
-  catch (e) { return notify('error', `No se pudo guardar el archivo: ${e.message || e}`); }
+  try {
+    const blob = p.format === 'xlsx'
+      ? await toXlsx(p.columns, t.rows, { header: p.header, sheetName: t.name })
+      : new Blob([toCsv(p.columns, t.rows, p)], { type: 'text/csv;charset=utf-8' });
+    await saveFile(blob, filename, fileHandle);
+  } catch (e) { return notify('error', `No se pudo generar o guardar el archivo: ${e.message || e}`); }
   rec({ type: 'export', params: { table: t.name, format: p.format, delimiter: p.delimiter }, dataset: t.id ?? 'original', affected: t.rows.length });
   notify('success', `Exportados ${t.rows.length.toLocaleString()} registros y ${p.columns.length} columna(s) de "${t.name}".`);
 };

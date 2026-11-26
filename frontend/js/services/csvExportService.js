@@ -1,3 +1,5 @@
+import { loadXlsx } from '../scriptLoader.js';
+
 const needsQuotes = (v, d) => /["\r\n]/.test(v) || v.includes(d) || /^\s|\s$/.test(v);
 const field = (v, d) => (needsQuotes(v, d) ? `"${v.replace(/"/g, '""')}"` : v);
 
@@ -10,7 +12,8 @@ export function toCsv(columns, rows, { delimiter = ',', header = true, bom = fal
 }
 
 /** Genera un libro Excel real y mantiene los valores de las celdas como texto. */
-export function toXlsx(columns, rows, { header = true, sheetName = 'Datos' } = {}) {
+export async function toXlsx(columns, rows, { header = true, sheetName = 'Datos' } = {}) {
+  await loadXlsx();
   const matrix = [];
   if (header) matrix.push(columns.map(c => c.name));
   for (const row of rows) matrix.push(columns.map(c => row.v[c.index] ?? ''));

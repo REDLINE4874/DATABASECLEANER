@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { toCsv } from '../frontend/js/services/csvExportService.js';
+import { toCsv, toXlsx } from '../frontend/js/services/csvExportService.js';
 import { createColumns, createRows } from '../frontend/js/core/dataModel.js';
 
 const mod = { exports: {} };
@@ -16,5 +16,30 @@ test('exportar y volver a importar devuelve exactamente los mismos valores', () 
     const back = Papa.parse(csv, { delimiter, skipEmptyLines: false }).data.filter(r => r.length > 1 || r[0] !== '');
     assert.deepEqual(back.slice(1), data); assert.deepEqual(back[0], ['id', 'nota, "x"']);
     assert.ok(csv.startsWith('\ufeff'));
+  }
+});
+
+test('genera Excel con la biblioteca opcional y conserva el nombre de la hoja', async () => {
+  const previousXlsx = globalThis.XLSX;
+  const workbook = {};
+  globalThis.XLSX = {
+    utils: {
+      book_new: () => workbook,
+      aoa_to_sheet: data => ({ data }),
+      book_append_sheet: (book, sheet, name) => { book.sheet = sheet; book.name = name; },
+    },
+    write: book => {
+      assert.deepEqual(book.sheet.data, [['id'], ['001']]);
+      assert.equal(book.name, 'Originales');
+      return new Uint8Array([1, 2, 3]);
+    },
+  };
+  try {
+    const blob = await toXlsx(createColumns(['id']), createRows([['001']]), { sheetName: 'Originales' });
+    assert.equal(blob.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3]);
+  } finally {
+    if (previousXlsx === undefined) delete globalThis.XLSX;
+    else globalThis.XLSX = previousXlsx;
   }
 });

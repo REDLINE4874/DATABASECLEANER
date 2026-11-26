@@ -1,11 +1,13 @@
 import { createColumns, createRows, uniqueHeaders } from '../core/dataModel.js';
+import { loadPapaParse, loadXlsx } from '../scriptLoader.js';
 
 const WORKER_FILE_SIZE = 5 * 1024 * 1024;
 const excelCache = new WeakMap();
 
 /** Lee el archivo con Papa Parse (global). Todo se mantiene como texto: sin dynamicTyping. */
-export function parseFile(file, { delimiter = '', encoding = 'UTF-8' } = {}, preview = 0) {
+export async function parseFile(file, { delimiter = '', encoding = 'UTF-8' } = {}, preview = 0) {
   if (/\.(xlsx|xls)$/i.test(file.name)) return parseExcelFile(file, preview);
+  await loadPapaParse();
   return new Promise((resolve, reject) => Papa.parse(file, {
     delimiter, encoding, preview, skipEmptyLines: true, dynamicTyping: false,
     worker: preview === 0 && file.size >= WORKER_FILE_SIZE && Papa.WORKERS_SUPPORTED,
@@ -17,13 +19,14 @@ export function parseFile(file, { delimiter = '', encoding = 'UTF-8' } = {}, pre
 function parseExcelFile(file, preview = 0) {
   let parsed = excelCache.get(file);
   if (!parsed) {
-    parsed = file.arrayBuffer().then(buffer => {
-      if (typeof Worker !== 'undefined') return new Promise((resolve, reject) => {
+    parsed = file.arrayBuffer().then(async buffer => {
+      if (typeof Worker !== 'undefined' && (typeof location === 'undefined' || location.protocol !== 'file:')) return new Promise((resolve, reject) => {
         const worker = new Worker(new URL('./excelImportWorker.js', import.meta.url));
         worker.onmessage = e => { worker.terminate(); e.data.error ? reject(new Error(e.data.error)) : resolve(e.data); };
         worker.onerror = e => { worker.terminate(); reject(new Error(e.message || 'No se pudo procesar el libro de Excel.')); };
         worker.postMessage(buffer, [buffer]);
       });
+      await loadXlsx();
       const workbook = XLSX.read(buffer, { type: 'array', cellText: true, cellDates: false });
       return { sheets: workbook.SheetNames.map(name => ({ name, data: XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, defval: '', raw: false, blankrows: false }) })) };
     }).then(result => {
