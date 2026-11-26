@@ -1,8 +1,8 @@
-const CACHE_NAME = 'datacleaner-v21';
+const CACHE_NAME = 'datacleaner-v22';
 const APP_FILES = [
   './', './index.html', './manifest.webmanifest',
   './css/styles.css', './css/table.css', './css/components.css',
-  './lib/papaparse.min.js', './lib/XLSX_LICENSE', './assets/icons/logo-icon.svg', './assets/icons/app-icon.svg',
+  './lib/papaparse.min.js', './lib/XLSX_LICENSE',
   './assets/icons/logo-icon-192.png', './assets/icons/logo-icon-512.png',
   './assets/icons/ICON%20EXCEL.svg',
   './js/app.js', './js/scriptLoader.js', './js/auth/auth.js', './js/auth/config.js',
