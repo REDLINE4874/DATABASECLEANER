@@ -10,10 +10,9 @@ import { columnsDialog } from './ui/toolDialogs.js';
 import { mergeDialog } from './ui/mergeDialog.js';
 import { renderTabs } from './ui/tabManager.js';
 import { toCsv, toXlsx, saveFile } from './services/csvExportService.js';
-import { valueFilterDialog, duplicateDialog, exportDialog } from './ui/toolDialogs.js';
+import { valueFilterDialog, duplicateDialog, exportDialog, phonePrefixDialog, stripFirstTwoDigits } from './ui/toolDialogs.js';
 import { notify } from './ui/notificationManager.js';
 import './ui/customControls.js';
-import './ui/themeToggle.js';
 
 const $ = id => document.getElementById(id);
 const rec = op => operationManager.record({ baseId: dataStore.getCurrentBaseId(), base: dataStore.getMeta()?.fileName, ...op });
@@ -48,14 +47,21 @@ const updateDuplicateStat = () => {
 };
 
 // ---- Tema (única preferencia en localStorage) ----
-function setTheme(t) {
-  document.documentElement.dataset.theme = t;
-  $('theme-toggle')?.sync();
-  try { localStorage.setItem('dc-theme', t); } catch { /* almacenamiento no disponible */ }
+document.documentElement.dataset.theme = 'dark';
+const sidebar = $('toolbar'), sidebarToggle = $('sidebar-toggle');
+let sidebarExpanded = false;
+try { sidebarExpanded = localStorage.getItem('dc-sidebar-expanded') === 'true'; } catch { /* almacenamiento no disponible */ }
+function setSidebarExpanded(expanded) {
+  sidebarExpanded = expanded;
+  sidebar.classList.toggle('sidebar-expanded', expanded);
+  sidebarToggle.setAttribute('aria-expanded', String(expanded));
+  sidebarToggle.setAttribute('aria-label', expanded ? 'Contraer barra lateral' : 'Expandir barra lateral');
+  sidebarToggle.title = expanded ? 'Contraer barra lateral' : 'Expandir barra lateral';
+  sidebarToggle.querySelector('.sidebar-toggle-label').textContent = expanded ? 'Contraer' : 'Expandir';
+  try { localStorage.setItem('dc-sidebar-expanded', String(expanded)); } catch { /* almacenamiento no disponible */ }
 }
-let saved = null; try { saved = localStorage.getItem('dc-theme'); } catch { /* ignorar */ }
-setTheme(saved || 'dark');
-$('theme-toggle')?.addEventListener('theme-change', event => setTheme(event.detail.theme));
+setSidebarExpanded(sidebarExpanded);
+sidebarToggle.addEventListener('click', () => setSidebarExpanded(!sidebarExpanded));
 $('empty-import-btn')?.addEventListener('click', () => $('load-base-btn')?.click());
 $('empty-guide-btn')?.addEventListener('click', () => notify('info', 'Flujo recomendado: importar CSV → revisar delimitadores y filas → limpiar duplicados y columnas → exportar el resultado.'));
 
@@ -259,13 +265,32 @@ const counters = { dup: 0 };
 $('filter-btn').onclick = async () => {
   const t = dataStore.getActive(), p = await valueFilterDialog(t);
   if (!p) return;
-  if (!p.values.size) return notify('warning', 'No seleccionaste ningún valor. No se creó ningún filtro.');
+  if (!p.values.size) return notify('warning', 'Marca al menos un valor para eliminar del resultado.');
   const rows = filterByValues(t, p.col, p.values);
   const first = [...p.values][0], what = p.values.size > 1 ? `${p.values.size} valores` : (first === '' ? '(vacío)' : first);
-  const name = `${t.columns[p.col].name} = ${what}`.slice(0, 40);
+  const name = `Sin ${t.columns[p.col].name}: ${what}`.slice(0, 40);
   dataStore.addTable(createTable({ name: `${name} (${rows.length.toLocaleString()})`, kind: 'filter', columns: t.columns, rows }));
-  rec({ type: 'filter', params: { column: t.columns[p.col].name, values: [...p.values] }, dataset: t.id, affected: rows.length });
-  notify('success', `${rows.length.toLocaleString()} registros cumplen la condición. Se abrió una pestaña nueva; los datos de trabajo no cambiaron.`);
+  rec({ type: 'filter-exclude-values', params: { column: t.columns[p.col].name, values: [...p.values] }, dataset: t.id, affected: rows.length });
+  notify('success', `Se creó una pestaña con ${rows.length.toLocaleString()} registros, excluyendo los valores seleccionados. Los datos de trabajo no cambiaron.`);
+};
+$('phone-prefix-btn').onclick = async () => {
+  const t = dataStore.getWorkTable(), p = await phonePrefixDialog(t);
+  if (!p) return;
+  const previous = t.rows;
+  let affected = 0;
+  const rows = t.rows.map(row => {
+    const value = row.v[p.col], cleaned = stripFirstTwoDigits(value);
+    if (cleaned === value) return row;
+    affected++;
+    const values = row.v.slice(); values[p.col] = cleaned;
+    return { ...row, v: values };
+  });
+  if (!affected) return notify('info', 'No hay valores con más de 10 dígitos en esa columna.');
+  const baseId = dataStore.getCurrentBaseId();
+  dataStore.setWorkRows(rows);
+  rec({ type: 'remove-phone-prefix', params: { column: t.columns[p.col].name, digitsRemoved: 2, onlyWhenLongerThan: 10 }, dataset: t.id, affected,
+    destructive: true, undoable: true, undo: () => { dataStore.switchBase(baseId); dataStore.setWorkRows(previous); } });
+  notify('success', `Se quitaron los primeros 2 dígitos de ${affected.toLocaleString()} registros.`);
 };
 $('dup-btn').onclick = async () => {
   const t = dataStore.getActive(), p = await duplicateDialog(t.columns);
@@ -327,14 +352,17 @@ $('dup-btn').onclick = async () => {
 };
 
 // ---- Exportación, deshacer, restaurar e historial (Fase 4) ----
-const slug = n => n.replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '_');
 $('export-btn').onclick = async () => {
-  const p = await exportDialog(dataStore.getTables(), dataStore.getActive().id, dataStore.getOriginal());
+  const p = await exportDialog(dataStore.getTables(), dataStore.getActive().id, dataStore.getOriginal(), dataStore.getMeta().fileName);
   if (!p) return;
   if (!p.columns.length) return notify('warning', 'Selecciona al menos una columna para exportar.');
+  if (!p.fileName) return notify('warning', 'Escribe un nombre para el archivo.');
   const t = p.source === 'original' ? { name: 'original', ...dataStore.getOriginal() } : dataStore.getTables().find(x => x.id === p.source);
   const ext = p.format === 'xlsx' ? 'xlsx' : 'csv';
-  const filename = `${slug(dataStore.getMeta().fileName)}_${slug(t.name)}.${ext}`;
+  let safeName = p.fileName.replace(/\.(csv|xlsx)$/i, '').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/[. ]+$/g, '');
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(safeName)) safeName = `_${safeName}`;
+  if (!safeName) return notify('warning', 'Escribe un nombre válido para el archivo.');
+  const filename = `${safeName}.${ext}`;
   let fileHandle = null;
   if (window.showSaveFilePicker) {
     const excel = p.format === 'xlsx';
@@ -357,7 +385,7 @@ $('export-btn').onclick = async () => {
       : new Blob([toCsv(p.columns, t.rows, p)], { type: 'text/csv;charset=utf-8' });
     await saveFile(blob, filename, fileHandle);
   } catch (e) { return notify('error', `No se pudo generar o guardar el archivo: ${e.message || e}`); }
-  rec({ type: 'export', params: { table: t.name, format: p.format, delimiter: p.delimiter }, dataset: t.id ?? 'original', affected: t.rows.length });
+  rec({ type: 'export', params: { table: t.name, fileName: filename, format: p.format, delimiter: p.delimiter }, dataset: t.id ?? 'original', affected: t.rows.length });
   notify('success', `Exportados ${t.rows.length.toLocaleString()} registros y ${p.columns.length} columna(s) de "${t.name}".`);
 };
 $('undo-btn').onclick = () => {
@@ -378,23 +406,30 @@ $('restore-btn').onclick = async () => {
 };
 const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'delete-duplicates': 'Eliminación de duplicados', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
 OP_NAMES.shuffle = 'Aleatorización de registros';
+OP_NAMES['filter-exclude-values'] = 'Filtro por valores excluidos';
+OP_NAMES['remove-phone-prefix'] = 'Limpieza de prefijo celular';
 function renderHistory() {
-  const ops = operationManager.list();
   $('undo-btn').disabled = !operationManager.canUndo(dataStore.getCurrentBaseId());
-  $('history').hidden = !ops.length;
-  $('history-list').replaceChildren(...ops.map(o => el('li', null,
-    `${o.at.toLocaleTimeString()} · ${o.base ? o.base + ' · ' : ''}${OP_NAMES[o.type] || o.type} · ${o.affected.toLocaleString()} ${o.type === 'delete-columns' || o.type === 'columns-view' ? ' columna(s)' : ' registros'}${o.destructive ? ' · destructiva' : ''}${o.undone ? ' · deshecha' : ''}`)));
 }
 operationManager.subscribe(renderHistory);
+$('history-btn').onclick = async () => {
+  const ops = operationManager.list();
+  const body = el('ol', 'history-entries');
+  if (!ops.length) body.append(el('li', null, 'Aún no hay operaciones en esta sesión.'));
+  else body.append(...ops.map(o => el('li', null,
+    `${o.at.toLocaleTimeString()} · ${o.base ? o.base + ' · ' : ''}${OP_NAMES[o.type] || o.type} · ${o.affected.toLocaleString()} ${o.type === 'delete-columns' || o.type === 'columns-view' ? 'columna(s)' : 'registros'}${o.destructive ? ' · destructiva' : ''}${o.undone ? ' · deshecha' : ''}`)));
+  await openModal({ title: 'Historial de operaciones', body,
+    actions: [{ label: 'Cerrar', value: false }] });
+};
 
 // ---- Columnas: las no marcadas se eliminan de los datos de trabajo ----
 $('cols-btn').onclick = async () => {
   const t = dataStore.getWorkTable(), p = await columnsDialog(t);
   if (!p) return;
-  if (p.remove.length === t.columns.length) return notify('warning', 'Debe quedar al menos una columna marcada.');
-  if (!p.remove.length) return notify('info', 'Todas las columnas están marcadas: no se eliminó ninguna.');
+  if (p.remove.length === t.columns.length) return notify('warning', 'Marca al menos una columna para conservarla.');
+  if (!p.remove.length) return notify('info', 'No seleccionaste columnas para eliminar.');
   const names = p.remove.map(c => c.name).join(', ');
-  const ok = await openModal({ title: 'Eliminar columnas no marcadas', actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar columnas', value: true, primary: true }],
+  const ok = await openModal({ title: 'Confirmar eliminación de columnas', actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar columnas', value: true, primary: true }],
     body: el('p', null, `Se eliminarán ${p.remove.length} columna(s) (${names}) de ${t.rows.length.toLocaleString()} registros de los datos de trabajo. Se puede revertir con "Restaurar datos originales", pero las eliminaciones de registros anteriores dejarán de poder deshacerse.`) });
   if (!ok) return notify('info', 'Eliminación cancelada. No se modificó ningún dato.');
   operationManager.lockUndo(dataStore.getCurrentBaseId());

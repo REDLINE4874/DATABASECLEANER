@@ -22,7 +22,10 @@
 .data-table thead th.row-num { z-index: 3; }
 .th-btn { all: unset; cursor: pointer; font-weight: inherit; }
 .th-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-.empty-state { display: grid; justify-items: center; gap: .75rem; min-height: 180px; padding: 2.5rem 1rem; text-align: center; color: var(--muted); margin: .75rem; border-radius: 16px; background: var(--surface-soft); align-content: center; }
+.table-section:has(.empty-state),
+#table-root:has(.empty-state) { flex: 0 0 auto; }
+#table-root:has(.empty-state) .table-scroll { flex: 0 0 auto; overflow: visible; }
+.empty-state { display: grid; justify-items: center; gap: .4rem; min-height: 0; padding: 1rem; text-align: center; color: var(--muted); margin: .5rem; border-radius: 12px; background: var(--surface-soft); align-content: center; }
 .empty-state::before { content: ""; width: 2.7rem; height: 3px; border-radius: 999px; background: var(--accent); opacity: .8; }
 .pager { position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; padding: .8rem 1rem; background: var(--surface); overflow: visible; }
 .pager-info { flex: 1; color: var(--muted); min-width: 220px; }

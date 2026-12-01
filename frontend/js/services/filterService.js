@@ -35,5 +35,5 @@ export function distinctValues(table, col) {
   return [...m.entries()].sort((a, b) => coll.compare(a[0], b[0]));
 }
 
-/** Todas las filas (tuplas completas) cuyo valor en `col` es uno de los elegidos. Coincidencia exacta. */
-export const filterByValues = (table, col, values) => table.rows.filter(r => values.has(r.v[col] ?? ''));
+/** Filtra las filas cuyos valores de la columna no están seleccionados para eliminar. Coincidencia exacta. */
+export const filterByValues = (table, col, values) => table.rows.filter(r => !values.has(r.v[col] ?? ''));

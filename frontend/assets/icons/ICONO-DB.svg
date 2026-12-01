@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+    
+    <linearGradient id="db-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#F1F5F9" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect x="32" y="32" width="448" height="448" rx="100" fill="url(#bg-grad)" />
+
+  
+  <g fill="none" stroke="url(#db-grad)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    
+    <ellipse cx="236" cy="164" rx="108" ry="42" />
+    
+    
+    <path d="M128 164 v184 c0 23.2 48.4 42 108 42 c18 0 35 -1.7 50 -4.8" />
+    <path d="M344 164 v92" />
+    
+    
+    <path d="M128 256 c0 23.2 48.4 42 108 42 c16 0 31.2 -1.4 44.8 -3.8" />
+  </g>
+
+  
+  <g transform="translate(284, 276)">
+    
+    <rect x="0" y="0" width="128" height="128" rx="32" fill="#0F172A" />
+    
+    <path d="M36 46 L62 64 L36 82" fill="none" stroke="#FACC15" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="72" y1="82" x2="94" y2="82" stroke="#FACC15" stroke-width="12" stroke-linecap="round" />
+  </g>
+</svg>

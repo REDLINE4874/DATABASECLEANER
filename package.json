@@ -1,2 +1,1 @@
-{ "name": "datacleaner", "version": "0.1.0", "private": true, "type": "module",
-  "scripts": { "test": "node --test", "start": "python3 -m http.server 8080 --directory frontend" } }
+{"name":"datacleaner","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test","start":"python3 -m http.server 8080 --directory frontend"},"devDependencies":{"@tauri-apps/cli":"^2.13.0"}}
