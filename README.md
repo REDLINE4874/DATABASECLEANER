@@ -19,19 +19,29 @@ La información permanece en memoria; al cerrar o recargar la aplicación se pie
 ## Requisitos para Windows
 
 - Node.js y npm.
-- Rust con la toolchain MSVC.
+- Rust 1.92 o superior con la toolchain MSVC (requisito de `src-tauri/Cargo.toml`).
 - Visual Studio Build Tools con la carga **Desktop development with C++**.
 - WebView2 Runtime. Normalmente ya está instalado en Windows 10 y Windows 11.
 
-## Ejecutar en modo desarrollo
+## Instalar Tauri
 
-Desde la raíz del repositorio, instala las dependencias una vez:
+Desde la raíz del repositorio, instala explícitamente la CLI de Tauri:
 
 ```powershell
-npm install
+npm install --save-dev @tauri-apps/cli
 ```
 
-Después inicia la aplicación de escritorio:
+El paquete correcto es `@tauri-apps/cli` (ya declarado en `package.json`); no hace falta instalarlo globalmente. La primera compilación también descargará las dependencias Rust declaradas en `src-tauri/Cargo.toml`.
+
+Comprueba que el entorno de compilación está listo:
+
+```powershell
+npx tauri info
+```
+
+## Ejecutar en modo desarrollo
+
+Inicia la aplicación de escritorio desde la raíz del repositorio:
 
 ```powershell
 npx tauri dev
