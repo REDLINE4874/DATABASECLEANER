@@ -9,20 +9,39 @@ export async function mergeDialog(bases, getFile) {
   const opts = { ignoreCase: true, addSource: true, manualMappings: [] }, picks = new Map(bases.map(b => [b.id, true]));
   const cache = new Map(), file = id => cache.get(id) || cache.set(id, getFile(id)).get(id);
   const selected = () => bases.filter(b => picks.get(b.id)).map(b => ({ ...file(b.id), id: b.id }));
-  const body = el('div'), list = el('div', 'cond-list'), opt = el('div', 'form-row'), verdict = el('p', 'verdict'), matrix = el('div', 'preview-box'), info = el('p', 'hint'), prev = el('div', 'preview-box'), mappingBox = el('div', 'mapping-box');
+  const body = el('div'), list = el('div', 'cond-list'), baseSearch = el('input'), opt = el('div', 'form-row'), verdict = el('p', 'verdict'), fileSummary = el('div', 'merge-file-summary'), matrix = el('div', 'preview-box'), info = el('p', 'hint'), prev = el('div', 'preview-box'), mappingBox = el('div', 'mapping-box');
   verdict.setAttribute('role', 'status');
+  baseSearch.type = 'search'; baseSearch.className = 'selection-search'; baseSearch.placeholder = 'Buscar base...'; baseSearch.setAttribute('aria-label', 'Buscar base para combinar');
   const chk = (label, checked, on) => { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = checked; c.onchange = () => { on(c.checked); render(); }; l.append(c, ' ' + label); return l; };
-  bases.forEach(b => list.append(chk(`${b.name} · ${b.rows.toLocaleString()} registros · ${b.columns} columnas`, true, v => picks.set(b.id, v))));
+  const renderBaseChoices = () => {
+    const query = baseSearch.value.toLocaleLowerCase();
+    list.replaceChildren(...bases.filter(b => b.name.toLocaleLowerCase().includes(query)).map(b => chk(`${b.name} · ${b.rows.toLocaleString()} registros · ${b.columns} columnas`, picks.get(b.id), v => picks.set(b.id, v))));
+  };
+  baseSearch.oninput = renderBaseChoices; renderBaseChoices();
   opt.append(chk('Emparejar columnas ignorando mayúsculas y espacios en los extremos', true, v => { opts.ignoreCase = v; }),
     chk('Agregar columna "Archivo de origen"', true, v => { opts.addSource = v; }));
   function render() {
     const files = selected();
-    if (files.length < 2) { verdict.textContent = '⚠ Selecciona al menos 2 bases para combinar.'; matrix.replaceChildren(); prev.replaceChildren(); mappingBox.replaceChildren(); info.textContent = ''; return; }
+    if (files.length < 2) { verdict.textContent = '⚠ Selecciona al menos 2 bases para combinar.'; fileSummary.replaceChildren(); matrix.replaceChildren(); prev.replaceChildren(); mappingBox.replaceChildren(); info.textContent = ''; return; }
     const cmp = compareHeaders(files, opts), bad = cmp.presence.filter(p => !p.every(Boolean)).length;
-    verdict.textContent = cmp.allMatch ? '✓ Los encabezados coinciden en todas las bases seleccionadas.'
-      : `⚠ Los encabezados no coinciden del todo: ${bad} de ${cmp.names.length} columnas no están en todas las bases. Las que falten quedarán vacías.`;
-    const head = [{ index: 0, name: 'Encabezado' }, ...files.map((f, i) => ({ index: i + 1, name: f.name }))];
-    matrix.replaceChildren(buildTableEl(head, cmp.names.map((n, i) => [n, ...cmp.presence[i].map(p => (p ? '✓ está' : '— falta'))])));
+    verdict.textContent = cmp.allMatch ? '✓ Todas las columnas están presentes en las bases seleccionadas.'
+      : `⚠ ${bad} de ${cmp.names.length} columnas faltan en una o más bases. Las celdas faltantes quedarán vacías.`;
+    fileSummary.replaceChildren(...files.map((f, fileIndex) => {
+      const present = cmp.presence.filter(row => row[fileIndex]).length;
+      const card = el('div', 'merge-file-card');
+      const name = el('strong', null, f.name); name.title = f.name;
+      card.append(name, el('span', null, `${present} de ${cmp.names.length} columnas disponibles`));
+      return card;
+    }));
+    const head = [{ index: 0, name: 'Encabezado' }, ...files.map((_, i) => ({ index: i + 1, name: `Base ${i + 1}` }))];
+    const comparisonTable = buildTableEl(head, cmp.names.map((n, i) => [n, ...cmp.presence[i].map(p => (p ? '✓ Presente' : '— Falta'))]));
+    files.forEach((f, i) => { comparisonTable.tHead.rows[0].cells[i + 2].title = f.name; });
+    Array.from(comparisonTable.tBodies[0].rows).forEach((row, rowIndex) => cmp.presence[rowIndex].forEach((present, fileIndex) => {
+      const cell = row.cells[fileIndex + 2];
+      cell.classList.add(present ? 'merge-present' : 'merge-missing');
+      cell.title = present ? 'La columna existe en esta base' : 'La columna falta en esta base; se completará con celdas vacías';
+    }));
+    matrix.replaceChildren(comparisonTable);
     const sample = mergeDatasets(files.map(f => ({ ...f, rows: f.rows.slice(0, 3) })), opts);
     info.textContent = `Resultado: ${files.reduce((n, f) => n + f.rows.length, 0).toLocaleString()} registros · ${sample.names.length} columnas. Vista previa:`;
     prev.replaceChildren(buildTableEl(createColumns(sample.names), sample.rows));
@@ -59,7 +78,7 @@ export async function mergeDialog(bases, getFile) {
     form.append(el('label', null, 'En esta base: '), fileSel, el('label', null, 'columna: '), colSel, el('label', null, 'equivale a: '), targetSel, add);
     rows.append(form); mappingBox.append(rows);
   }
-  body.append(el('p', 'hint', 'Elige las bases a unir. Los registros se apilan y las columnas se emparejan por nombre. Las bases originales no se modifican: el resultado se abre como una base nueva.'), list, opt, mappingBox, verdict, matrix, info, prev);
+  body.append(el('p', 'hint', 'Elige las bases a unir. Los registros se apilan y las columnas se emparejan por nombre. Las bases originales no se modifican: el resultado se abre como una base nueva.'), baseSearch, list, opt, mappingBox, verdict, fileSummary, matrix, info, prev);
   render();
   for (;;) {
     if (!(await openModal({ title: 'Combinar bases', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Combinar', value: true, primary: true }] }))) return null;

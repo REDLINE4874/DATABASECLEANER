@@ -5,7 +5,7 @@ function enhanceSelect(select) {
   select.dataset.enhanced = 'true';
 
   const wrapper = document.createElement('div');
-  wrapper.className = SELECT_CLASS;
+  wrapper.className = `${SELECT_CLASS}${select.closest('.pager') ? ' dc-select--up' : ''}`;
   select.parentNode.insertBefore(wrapper, select);
   wrapper.append(select);
 

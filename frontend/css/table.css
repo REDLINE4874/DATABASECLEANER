@@ -45,8 +45,8 @@
 .tab button:last-child { padding-inline: .7rem; color: var(--muted); }
 .tab button:last-child:hover { color: #b54747; background: color-mix(in srgb, #b54747 9%, transparent); }
 .tab button:focus-visible { outline: 2px solid var(--accent); }
-.cond-list { display: grid; gap: .5rem; margin: .75rem 0; }
-.col-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .45rem .75rem; max-height: 30vh; overflow: auto; border-radius: 14px; padding: .85rem; margin: .6rem 0; background: var(--surface-soft); }
+.cond-list { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: .5rem; height: fit-content; max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; margin: .75rem 0; }
+.col-checks { display: grid; grid-template-columns: max-content; grid-auto-rows: max-content; justify-content: start; align-content: start; gap: .45rem; width: fit-content; max-width: 100%; height: fit-content; max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; border-radius: 14px; padding: .85rem; background: var(--surface-soft); }
 .data-table tbody tr.dup-row td { background: var(--warning-soft); }
 .data-table tbody tr.dup-row:hover td { background: color-mix(in srgb, var(--warning-soft) 82%, var(--accent)); }
 .dup-row .row-num { color: var(--text); font-weight: 700; }

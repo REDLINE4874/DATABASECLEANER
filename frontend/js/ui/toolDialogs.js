@@ -4,6 +4,13 @@ import { distinctValues } from '../services/filterService.js';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const sel = pairs => { const s = el('select'); pairs.forEach(([v, t]) => s.append(new Option(t, v))); return s; };
 const check = (label, on) => { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.checked = on; l.append(c, ' ' + label); return [l, c]; };
+const matchListHeight = (container, source) => {
+  const update = () => {
+    if (window.matchMedia('(max-width: 520px)').matches) return;
+    container.style.setProperty('--bulk-height', `${source.getBoundingClientRect().height}px`);
+  };
+  const observer = new ResizeObserver(update); observer.observe(source); return observer;
+};
 const ACTIONS = [{ label: 'Cancelar', value: false }, { label: 'Continuar', value: true, primary: true }];
 const OPS = [['eq', 'es igual a'], ['neq', 'es distinto de'], ['contains', 'contiene'], ['starts', 'empieza con'], ['ends', 'termina con'],
   ['empty', 'está vacío'], ['notempty', 'no está vacío'], ['gt', 'mayor que (número)'], ['lt', 'menor que (número)'],
@@ -11,9 +18,8 @@ const OPS = [['eq', 'es igual a'], ['neq', 'es distinto de'], ['contains', 'cont
 
 export async function valueFilterDialog(table) {
   const body = el('div'), colSel = sel(table.columns.map(c => [c.index, c.name]));
-  const search = el('input'); search.type = 'search'; search.placeholder = 'Buscar valor…';
   const list = el('div', 'col-checks'), info = el('p', 'hint'), selected = new Set(), LIMIT = 300;
-  const bulkInput = el('textarea'); bulkInput.rows = 3; bulkInput.placeholder = 'Pega un valor por línea o celda';
+  const bulkInput = el('textarea'); bulkInput.rows = 3; bulkInput.placeholder = 'Escribe para buscar o pega valores por línea';
   bulkInput.setAttribute('aria-label', 'Valores para buscar en la columna');
   const bulkLabel = el('label', 'bulk-match-label', 'Buscar varios valores'); bulkLabel.append(bulkInput);
   const bulkStatus = el('p', 'hint bulk-match-status');
@@ -21,13 +27,15 @@ export async function valueFilterDialog(table) {
   const suggestionButton = el('button', 'btn btn-sm', 'Calificaciones'); suggestionButton.type = 'button';
   suggestionButton.setAttribute('aria-label', 'Usar sugerencia Calificaciones');
   const suggestions = el('div', 'bulk-suggestions'); suggestions.append(el('span', null, 'Sugerencias:'), suggestionButton);
-  const bulk = el('div', 'bulk-match'); bulk.append(suggestions, bulkLabel, bulkButton, bulkStatus);
+  const bulkInputGroup = el('div', 'bulk-match-input'); bulkInputGroup.append(bulkLabel, bulkButton);
+  const bulk = el('div', 'bulk-match'); bulk.append(suggestions, bulkInputGroup, bulkStatus);
+  const selectionLayout = el('div', 'filter-selection-layout'), valuesPanel = el('div', 'selection-list-panel');
   let values = [], shown = [];
   const label = v => (v === '' ? '(vacío)' : v);
-  const status = () => { info.textContent = `${values.length.toLocaleString()} valores distintos · ${selected.size.toLocaleString()} seleccionados` + (shown.length > LIMIT ? ` · se muestran ${LIMIT} de ${shown.length.toLocaleString()}; usa la búsqueda` : ''); };
+  const status = () => { info.textContent = `${values.length.toLocaleString()} valores distintos · ${selected.size.toLocaleString()} seleccionados` + (shown.length > LIMIT ? ` · se muestran ${LIMIT} de ${shown.length.toLocaleString()}; afina la búsqueda` : ''); };
   function draw() {
-    const q = search.value.toLowerCase();
-    shown = values.filter(([v]) => label(v).toLowerCase().includes(q));
+    const terms = bulkInput.value.split(/[\r\n\t]+/).map(value => value.trim().toLocaleLowerCase()).filter(Boolean);
+    shown = values.filter(([v]) => !terms.length || terms.some(term => label(v).toLocaleLowerCase().includes(term)));
     list.replaceChildren(...shown.slice(0, LIMIT).map(([v, n]) => {
       const [l, c] = check(`${label(v)} (${n.toLocaleString()})`, selected.has(v));
       c.onchange = () => { c.checked ? selected.add(v) : selected.delete(v); status(); };
@@ -35,11 +43,12 @@ export async function valueFilterDialog(table) {
     }));
     status();
   }
-  function load() { values = distinctValues(table, +colSel.value); selected.clear(); search.value = ''; bulkInput.value = ''; bulkStatus.textContent = ''; draw(); }
+  function load() { values = distinctValues(table, +colSel.value); selected.clear(); bulkInput.value = ''; bulkStatus.textContent = ''; draw(); }
   const all = el('button', 'btn btn-sm', 'Marcar valores para eliminar'), none = el('button', 'btn btn-sm', 'Quitar selección');
   all.type = none.type = 'button';
   all.onclick = () => { shown.forEach(([v]) => selected.add(v)); draw(); };
   none.onclick = () => { selected.clear(); draw(); };
+  const selectionActions = el('div', 'filter-selection-actions'); selectionActions.append(all, none);
   const markBulkMatches = () => {
     const terms = new Set(bulkInput.value.split(/[\r\n\t]+/).map(value => value.trim().toLocaleLowerCase()).filter(Boolean));
     if (!terms.size) { bulkStatus.textContent = 'Pega al menos un valor para buscar.'; return; }
@@ -51,35 +60,54 @@ export async function valueFilterDialog(table) {
   bulkButton.onclick = markBulkMatches;
   suggestionButton.onclick = () => {
     bulkInput.value = ['094', '095', '112', '114', '117', '118', '150', '151', '154', '159', '161', '162', '197', '237', '238', '239'].join('\n');
+    draw();
     markBulkMatches();
   };
-  colSel.onchange = load; search.oninput = draw;
-  const top = el('div', 'filter-controls'); const l = el('label'); l.append('Columna a filtrar ', colSel); top.append(l, search, all, none);
-  body.append(top, el('p', 'hint', 'Marca los valores que quieres eliminar. La pestaña nueva mostrará los registros que no tengan esos valores; los datos de trabajo no cambian.'), bulk, info, list); load();
+  colSel.onchange = load; bulkInput.oninput = draw;
+  const top = el('div', 'filter-controls'); const l = el('label'); l.append('Columna a filtrar ', colSel); top.append(l);
+  valuesPanel.append(list); selectionLayout.append(bulk, valuesPanel);
+  body.append(top, el('p', 'hint', 'Marca los valores que quieres eliminar. La pestaña nueva mostrará los registros que no tengan esos valores; los datos de trabajo no cambian.'), info, selectionLayout, selectionActions); load();
+  const listHeightObserver = matchListHeight(selectionLayout, bulk);
   const ok = await openModal({ title: 'Filtrar por valores de una columna', body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar del resultado', value: true, primary: true }] });
+  listHeightObserver.disconnect();
   return ok ? { col: +colSel.value, values: new Set(selected) } : null;
 }
 
 export async function phonePrefixDialog(table) {
-  const body = el('div'), colSel = sel(table.columns.map(c => [c.index, c.name]));
+  const body = el('div'), columns = table.columns.map(c => [c.index, c.name]), picker = el('div', 'column-picker-list');
+  const columnSearch = el('input'); columnSearch.type = 'search'; columnSearch.className = 'selection-search';
+  columnSearch.placeholder = 'Buscar columna...'; columnSearch.setAttribute('aria-label', 'Buscar columna celular');
+  picker.setAttribute('role', 'listbox'); picker.setAttribute('aria-label', 'Columnas celulares');
+  let selectedColumn = columns[0]?.[0] ?? 0;
   const info = el('p', 'hint');
   const preview = el('div', 'hint');
   const count = value => (String(value ?? '').match(/\d/g) || []).length;
   const update = () => {
-    const idx = +colSel.value;
+    const idx = +selectedColumn;
     const affected = table.rows.filter(row => count(row.v[idx]) > 10).length;
     info.textContent = `${affected.toLocaleString()} de ${table.rows.length.toLocaleString()} registros tienen más de 10 dígitos y perderán sus primeros 2.`;
     const example = table.rows.find(row => count(row.v[idx]) > 10)?.v[idx];
     preview.textContent = example == null ? 'No hay valores que cumplan esta regla.' : `Ejemplo: ${example} → ${stripFirstTwoDigits(example)}`;
   };
-  colSel.onchange = update;
-  const label = el('label'); label.append('Columna celular ', colSel);
-  body.append(label, info, preview, el('p', 'hint', 'Solo se modifican los valores con más de 10 dígitos. Se quitan los dos primeros dígitos y los separadores que queden al inicio.'));
+  const drawColumns = () => {
+    const query = columnSearch.value.trim().toLocaleLowerCase();
+    const matches = columns.filter(([, name]) => name.toLocaleLowerCase().includes(query));
+    picker.replaceChildren(...matches.map(([index, name]) => {
+      const option = el('button', `column-picker-option${index === selectedColumn ? ' is-selected' : ''}`, name);
+      option.type = 'button'; option.setAttribute('role', 'option'); option.setAttribute('aria-selected', String(index === selectedColumn));
+      option.onclick = () => { selectedColumn = index; drawColumns(); update(); };
+      return option;
+    }));
+  };
+  columnSearch.oninput = drawColumns;
+  const searchLabel = el('label', 'column-picker-search-label', 'Buscar columna celular'); searchLabel.append(columnSearch);
+  body.append(searchLabel, picker, info, preview, el('p', 'hint', 'Solo se modifican los valores con más de 10 dígitos. Se quitan los dos primeros dígitos y los separadores que queden al inicio.'));
+  drawColumns();
   update();
   const ok = await openModal({ title: 'Quitar prefijo de celulares', body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Aplicar regla', value: true, primary: true }] });
-  return ok ? { col: +colSel.value } : null;
+  return ok ? { col: +selectedColumn } : null;
 }
 
 export function stripFirstTwoDigits(value) {
@@ -94,17 +122,21 @@ export function stripFirstTwoDigits(value) {
 }
 
 export async function duplicateDialog(columns) {
-  const body = el('div'), grid = el('div', 'col-checks');
-  const boxes = columns.map(c => { const [l, i] = check(c.name, false); grid.append(l); return i; });
+  const body = el('div'), grid = el('div', 'col-checks duplicate-column-list'), search = el('input');
+  body.classList.add('modal-compact');
+  search.type = 'search'; search.className = 'selection-search'; search.placeholder = 'Buscar columna...'; search.setAttribute('aria-label', 'Buscar columna');
+  const boxes = columns.map(c => { const [l, i] = check(c.name, false); grid.append(l); return { label: l, input: i, name: c.name }; });
+  search.oninput = () => boxes.forEach(b => { b.label.hidden = !b.name.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()); });
   const [l1, ci] = check('Ignorar mayúsculas y minúsculas', false);
   const [l2, ie] = check('Ignorar registros cuyas columnas comparadas están todas vacías', true);
-  body.append(el('p', 'hint', 'Marca las columnas a comparar. Sin ninguna marcada se compara la fila completa.'), grid, l1, el('br'), l2);
+  const options = el('div', 'duplicate-options'); options.append(l1, l2);
+  body.append(el('p', 'hint', 'Marca las columnas a comparar. Sin ninguna marcada se compara la fila completa.'), search, grid, options);
   if (!(await openModal({ title: 'Buscar duplicados', body, actions: ACTIONS }))) return null;
-  return { cols: columns.filter((_, i) => boxes[i].checked).map(c => c.index), ignoreCase: ci.checked, ignoreEmpty: ie.checked };
+  return { cols: columns.filter((_, i) => boxes[i].input.checked).map(c => c.index), ignoreCase: ci.checked, ignoreEmpty: ie.checked };
 }
 
 export async function exportDialog(tables, activeId, original, sourceFileName = 'datos') {
-  const body = el('div', 'cond-list');
+  const body = el('div', 'modal-form');
   const src = sel([...tables.map(t => [t.id, `${t.name} · ${t.rows.length.toLocaleString()} registros`]), ['original', 'Datos originales (sin cambios)']]);
   src.value = activeId;
   const dl = sel([[',', 'Coma ( , )'], [';', 'Punto y coma ( ; )'], ['\t', 'Tabulador'], ['|', 'Barra vertical ( | )']]);
@@ -113,8 +145,10 @@ export async function exportDialog(tables, activeId, original, sourceFileName = 
   const extension = el('span', 'file-extension', '.csv');
   const fileNameLabel = el('label', 'export-file-name'); fileNameLabel.append('Nombre del archivo ', fileName, extension);
   const [l1, hd] = check('Incluir fila de encabezados', true), [l2, bom] = check('Compatibilidad con Excel (UTF-8 con BOM)', true);
+  const exportSettings = el('div', 'export-settings'), exportChecks = el('div', 'export-check-options'); exportChecks.append(l1, l2);
   const a = el('label'), b = el('label'), f = el('label'); a.append('Tabla a exportar ', src); b.append('Delimitador ', dl); f.append('Formato ', format);
-  const grid = el('div', 'col-checks'), tools = el('div', 'form-row'), columnSearch = el('input');
+  exportSettings.append(a, f, fileNameLabel, b, exportChecks);
+  const grid = el('div', 'col-checks'), tools = el('div', 'export-tools'), columnSearch = el('input');
   columnSearch.type = 'search'; columnSearch.placeholder = 'Buscar columna…'; columnSearch.setAttribute('aria-label', 'Buscar columna');
   const namesInput = el('textarea'); namesInput.rows = 3; namesInput.placeholder = 'Pega varios nombres, uno por línea o celda';
   namesInput.setAttribute('aria-label', 'Nombres de columnas que quieres exportar');
@@ -123,7 +157,10 @@ export async function exportDialog(tables, activeId, original, sourceFileName = 
   const matchButton = el('button', 'btn btn-sm', 'Seleccionar coincidencias'); matchButton.type = 'button';
   const suggestionButton = el('button', 'btn btn-sm', 'Columnas de contacto'); suggestionButton.type = 'button';
   const suggestions = el('div', 'bulk-suggestions'); suggestions.append(el('span', null, 'Sugerencias:'), suggestionButton);
-  const bulk = el('div', 'bulk-match'); bulk.append(suggestions, namesLabel, matchButton, matchStatus);
+  const bulkInputGroup = el('div', 'bulk-match-input'); bulkInputGroup.append(namesLabel, matchButton);
+  const bulk = el('div', 'bulk-match'); bulk.append(suggestions, bulkInputGroup, matchStatus);
+  const selectionLayout = el('div', 'filter-selection-layout'), selectionPanel = el('div', 'selection-list-panel');
+  selectionPanel.append(grid); selectionLayout.append(bulk, selectionPanel);
   let cols = [], selected = new Set();
   const shown = () => cols.filter(c => c.name.toLowerCase().includes(columnSearch.value.toLowerCase()));
   const slug = value => String(value ?? '').replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '_');
@@ -168,14 +205,18 @@ export async function exportDialog(tables, activeId, original, sourceFileName = 
   tools.append(el('strong', null, 'Columnas a exportar:'), columnSearch, all, none);
   const updateFormat = () => { b.hidden = format.value === 'xlsx'; l2.hidden = format.value === 'xlsx'; extension.textContent = format.value === 'xlsx' ? '.xlsx' : '.csv'; };
   format.onchange = updateFormat; updateFormat();
-  body.append(a, f, fileNameLabel, b, l1, l2, bulk, tools, grid, el('p', 'hint', 'Solo se exportan las columnas marcadas. Usa los nombres o la sugerencia para seleccionar coincidencias.'));
-  if (!(await openModal({ title: 'Exportar archivo', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Exportar', value: true, primary: true }] }))) return null;
+  body.append(exportSettings, tools, selectionLayout, el('p', 'hint', 'Solo se exportan las columnas marcadas. Usa los nombres o la sugerencia para seleccionar coincidencias.'));
+  const listHeightObserver = matchListHeight(selectionLayout, bulk);
+  const ok = await openModal({ title: 'Exportar archivo', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Exportar', value: true, primary: true }] });
+  listHeightObserver.disconnect();
+  if (!ok) return null;
   return { source: src.value, format: format.value, fileName: fileName.value.trim(), delimiter: dl.value, header: hd.checked, bom: bom.checked, columns: cols.filter(c => selected.has(c.index)) };
 }
 
 /** Una casilla por columna: las marcadas se conservan y las demás se eliminarán. */
 export async function columnsDialog(table) {
-  const body = el('div'), list = el('div', 'col-checks'), info = el('p', 'hint'), top = el('div', 'form-row');
+  const body = el('div'), list = el('div', 'col-checks'), info = el('p', 'hint'), top = el('div', 'selection-tools');
+  const selectionLayout = el('div', 'filter-selection-layout'), selectionPanel = el('div', 'selection-list-panel');
   const search = el('input'); search.type = 'search'; search.placeholder = 'Buscar columna...'; search.setAttribute('aria-label', 'Buscar columna');
   const keep = new Set(table.columns.map(c => c.index));
   const namesInput = el('textarea'); namesInput.rows = 3; namesInput.placeholder = 'Pega varios nombres, uno por línea o celda';
@@ -185,7 +226,8 @@ export async function columnsDialog(table) {
   const matchButton = el('button', 'btn btn-sm', 'Seleccionar coincidencias'); matchButton.type = 'button';
   const suggestionButton = el('button', 'btn btn-sm', 'Columnas de contacto'); suggestionButton.type = 'button';
   const suggestions = el('div', 'bulk-suggestions'); suggestions.append(el('span', null, 'Sugerencias:'), suggestionButton);
-  const bulk = el('div', 'bulk-match'); bulk.append(suggestions, namesLabel, matchButton, matchStatus);
+  const bulkInputGroup = el('div', 'bulk-match-input'); bulkInputGroup.append(namesLabel, matchButton);
+  const bulk = el('div', 'bulk-match'); bulk.append(suggestions, bulkInputGroup, matchStatus);
   const shown = () => table.columns.filter(c => c.name.toLowerCase().includes(search.value.toLowerCase()));
   const status = () => { info.textContent = `${keep.size} de ${table.columns.length} columnas seleccionadas para conservar · ${table.columns.length - keep.size} se eliminarán.`; };
   function draw() {
@@ -212,8 +254,15 @@ export async function columnsDialog(table) {
     namesInput.value = ['phone_number', 'address1', 'address2', 'address3', 'province', 'nombre', 'celular', 'Telefono'].join('\n');
     matchButton.click();
   };
-  search.oninput = draw; top.append(search, btn('Marcar las mostradas para conservar', true), btn('Desmarcar las mostradas', false));
-  body.append(el('p', 'hint', 'Marca las columnas que quieres conservar. Las que queden desmarcadas se eliminarán de los datos de trabajo.'), bulk, top, info, list); draw();
-  if (!(await openModal({ title: 'Eliminar columnas', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Continuar', value: true, primary: true }] }))) return null;
+  search.oninput = draw;
+  const selectionActions = el('div', 'filter-selection-actions');
+  selectionActions.append(btn('Marcar las mostradas para conservar', true), btn('Desmarcar las mostradas', false));
+  top.append(search);
+  selectionPanel.append(list); selectionLayout.append(bulk, selectionPanel);
+  body.append(el('p', 'hint', 'Marca las columnas que quieres conservar. Las que queden desmarcadas se eliminarán de los datos de trabajo.'), top, info, selectionLayout, selectionActions); draw();
+  const listHeightObserver = matchListHeight(selectionLayout, bulk);
+  const ok = await openModal({ title: 'Eliminar columnas', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Continuar', value: true, primary: true }] });
+  listHeightObserver.disconnect();
+  if (!ok) return null;
   return { remove: table.columns.filter(c => !keep.has(c.index)) };
 }

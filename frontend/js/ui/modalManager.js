@@ -4,6 +4,7 @@ export function openModal({ title, body, actions }) {
     const d = document.getElementById('modal');
     let result = false;
     d.querySelector('.modal-title').textContent = title;
+    body.classList.add('modal-content');
     d.querySelector('.modal-body').replaceChildren(body);
     d.querySelector('.modal-actions').replaceChildren(...actions.map(a => {
       const btn = document.createElement('button');
