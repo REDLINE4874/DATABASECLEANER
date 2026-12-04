@@ -66,6 +66,7 @@ export function buildDataset(data, { hasHeader = true } = {}, parseErrors = []) 
   const rawNames = keepIndexes.map(i => (i < head.length ? head[i] : ''));
   const { names, renamed } = uniqueHeaders(rawNames);
   let inconsistent = 0, emptyCells = 0;
+  const headerValues = hasHeader ? keepIndexes.map(i => String(head[i] ?? '')) : null;
   const arrays = body.map(r => {
     if (r.length !== width) inconsistent++;
     const values = keepIndexes.map(i => r[i] ?? '');
@@ -76,6 +77,7 @@ export function buildDataset(data, { hasHeader = true } = {}, parseErrors = []) 
   return {
     columns: createColumns(names),
     rows: createRows(arrays),
+    headerValues,
     report: {
       totalRows: arrays.length,
       columns: names.length,
@@ -101,7 +103,12 @@ export async function buildDatasetAsync(data, opts = {}, parseErrors = []) {
       worker.onerror = e => { worker.terminate(); reject(new Error(e.message || 'No se pudo normalizar la tabla.')); };
       worker.postMessage({ data, hasHeader: opts.hasHeader !== false, parseErrors });
     });
-    return { columns: createColumns(result.names), rows: createRows(result.arrays), report: result.report };
+    return {
+      columns: createColumns(result.names),
+      rows: createRows(result.arrays),
+      headerValues: result.headerValues,
+      report: result.report,
+    };
   } catch {
     return buildDataset(data, opts, parseErrors);
   }

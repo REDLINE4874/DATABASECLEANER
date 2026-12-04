@@ -1,6 +1,7 @@
 import { openModal } from './modalManager.js';
 import { dialogOrder, visibleColumns } from '../services/columnService.js';
 import { distinctValues } from '../services/filterService.js';
+import { createColumns, uniqueHeaders } from '../core/dataModel.js';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const sel = pairs => { const s = el('select'); pairs.forEach(([v, t]) => s.append(new Option(t, v))); return s; };
 const check = (label, on) => { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.checked = on; l.append(c, ' ' + label); return [l, c]; };
@@ -66,7 +67,7 @@ export async function valueFilterDialog(table) {
   colSel.onchange = load; bulkInput.oninput = draw;
   const top = el('div', 'filter-controls'); const l = el('label'); l.append('Columna a filtrar ', colSel); top.append(l);
   valuesPanel.append(list); selectionLayout.append(bulk, valuesPanel);
-  body.append(top, el('p', 'hint', 'Marca los valores que quieres eliminar. La pestaña nueva mostrará los registros que no tengan esos valores; los datos de trabajo no cambian.'), info, selectionLayout, selectionActions); load();
+  body.append(top, el('p', 'hint', 'Marca los valores que quieres eliminar. La pestaña nueva mostrará los registros que no tengan esos valores; la tabla seleccionada no cambia.'), info, selectionLayout, selectionActions); load();
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
   const ok = await openModal({ title: 'Filtrar por valores de una columna', body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar del resultado', value: true, primary: true }] });
@@ -259,7 +260,7 @@ export async function columnsDialog(table) {
   selectionActions.append(btn('Marcar las mostradas para conservar', true), btn('Desmarcar las mostradas', false));
   top.append(search);
   selectionPanel.append(list); selectionLayout.append(bulk, selectionPanel);
-  body.append(el('p', 'hint', 'Marca las columnas que quieres conservar. Las que queden desmarcadas se eliminarán de los datos de trabajo.'), top, info, selectionLayout, selectionActions); draw();
+  body.append(el('p', 'hint', 'Marca las columnas que quieres conservar. Las que queden desmarcadas se eliminarán de la tabla seleccionada.'), top, info, selectionLayout, selectionActions); draw();
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
   const ok = await openModal({ title: 'Eliminar columnas', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Continuar', value: true, primary: true }] });
   listHeightObserver.disconnect();
@@ -269,6 +270,31 @@ export async function columnsDialog(table) {
 
 export async function concatenateColumnsDialog(table) {
   const body = el('div'), list = el('div', 'col-checks duplicate-column-list');
+  const orderList = el('ol', 'concat-order-list');
+  const orderStatus = el('p', 'sr-only');
+  orderStatus.setAttribute('role', 'status');
+  const hasHeader = table.hasHeader !== false;
+  let headerMode = hasHeader;
+  const headerOptions = el('fieldset', 'concat-header-options');
+  const headerLegend = el('legend', null, '¿La primera fila contiene títulos?');
+  const headerInfo = el('p', 'hint');
+  const hasHeaderInput = el('input'), noHeaderInput = el('input');
+  const headerId = `concat-has-header-${table.id}`;
+  headerInfo.id = `${headerId}-help`;
+  hasHeaderInput.type = noHeaderInput.type = 'radio';
+  hasHeaderInput.name = noHeaderInput.name = headerId;
+  hasHeaderInput.id = `${headerId}-yes`; noHeaderInput.id = `${headerId}-no`;
+  hasHeaderInput.setAttribute('aria-describedby', headerInfo.id);
+  noHeaderInput.setAttribute('aria-describedby', headerInfo.id);
+  hasHeaderInput.value = 'yes'; noHeaderInput.value = 'no';
+  hasHeaderInput.checked = hasHeader; noHeaderInput.checked = !hasHeader;
+  hasHeaderInput.disabled = !hasHeader && table.rows.length === 0;
+  const hasHeaderLabel = el('label'), noHeaderLabel = el('label');
+  hasHeaderLabel.htmlFor = hasHeaderInput.id;
+  noHeaderLabel.htmlFor = noHeaderInput.id;
+  hasHeaderLabel.textContent = 'Sí, tiene títulos';
+  noHeaderLabel.textContent = 'No, la primera fila son datos';
+  headerOptions.append(headerLegend, hasHeaderInput, hasHeaderLabel, noHeaderInput, noHeaderLabel);
   const separator = el('input');
   separator.type = 'text'; separator.value = ' '; separator.setAttribute('aria-label', 'Separador entre valores');
   const separatorLabel = el('label', 'column-picker-search-label', 'Separador entre valores'); separatorLabel.append(separator);
@@ -278,27 +304,119 @@ export async function concatenateColumnsDialog(table) {
   };
   separator.oninput = updateSeparatorInfo;
   const info = el('p', 'hint');
-  const selected = new Set();
-  table.columns.forEach(column => {
-    const [label, input] = check(column.name, false);
-    input.onchange = () => {
-      input.checked ? selected.add(column.index) : selected.delete(column.index);
-      updateInfo();
-    };
-    list.append(label);
-  });
+  const selected = [];
+  let customOrder = false;
+  const orderItems = new Map();
+  let displayColumns = table.columns;
+  let columnsByIndex = new Map(displayColumns.map(column => [column.index, column]));
+  const columnsForHeaderMode = () => {
+    if (headerMode === hasHeader) return table.columns;
+    if (!headerMode) return createColumns(table.columns.map((_, index) => `Columna ${index + 1}`));
+    if (!table.rows.length) return table.columns;
+    return createColumns(uniqueHeaders(table.rows[0].v).names);
+  };
+  const renderColumns = () => {
+    list.replaceChildren(...displayColumns.map(column => {
+      const [label, input] = check(column.name, selected.includes(column.index));
+      input.onchange = () => {
+        if (input.checked) {
+          selected.push(column.index);
+          if (!customOrder) selected.sort((a, b) => a - b);
+        } else {
+          selected.splice(selected.indexOf(column.index), 1);
+        }
+        updateInfo();
+        renderOrder();
+      };
+      return label;
+    }));
+  };
+  const renderOrder = (announce = false, focusTarget = null) => {
+    const nodes = selected.map((index, position) => {
+      let item = orderItems.get(index);
+      if (!item) {
+        const row = el('li', 'concat-order-item'), number = el('span', 'concat-order-number');
+        const name = el('span', 'concat-order-name');
+        const controls = el('div', 'concat-order-controls');
+        const up = el('button', 'btn btn-sm', '↑'), down = el('button', 'btn btn-sm', '↓');
+        up.type = down.type = 'button';
+        up.onclick = () => moveSelected(index, -1);
+        down.onclick = () => moveSelected(index, 1);
+        controls.append(up, down);
+        row.append(number, name, controls);
+        item = { row, number, name, up, down };
+        orderItems.set(index, item);
+      }
+      const columnName = columnsByIndex.get(index).name;
+      item.name.textContent = columnName;
+      item.up.setAttribute('aria-label', `Mover "${columnName}" hacia arriba`);
+      item.down.setAttribute('aria-label', `Mover "${columnName}" hacia abajo`);
+      item.number.textContent = `${position + 1}.`;
+      item.up.disabled = position === 0;
+      item.down.disabled = position === selected.length - 1;
+      return item.row;
+    });
+    for (const [index, item] of orderItems) {
+      if (!selected.includes(index)) {
+        item.row.remove();
+        orderItems.delete(index);
+      }
+    }
+    const focused = document.activeElement;
+    nodes.forEach(node => {
+      if (node.parentElement !== orderList) {
+        orderList.append(node);
+      } else if (typeof orderList.moveBefore === 'function') {
+        orderList.moveBefore(node, null);
+      } else {
+        orderList.append(node);
+      }
+    });
+    if (focusTarget) focusTarget.focus();
+    else if (focused && orderList.contains(focused) && !focused.disabled) focused.focus();
+    if (announce) orderStatus.textContent = `Orden de concatenación: ${selected.map(index => columnsByIndex.get(index).name).join(', ')}.`;
+  };
+  const moveSelected = (index, direction) => {
+    const position = selected.indexOf(index), targetPosition = position + direction;
+    if (targetPosition < 0 || targetPosition >= selected.length) return;
+    customOrder = true;
+    selected.splice(position, 1);
+    selected.splice(targetPosition, 0, index);
+    updateInfo();
+    const item = orderItems.get(index);
+    renderOrder(true, direction < 0 && targetPosition === 0 ? item.down : direction > 0 && targetPosition === selected.length - 1 ? item.up : direction < 0 ? item.up : item.down);
+  };
+  const updateHeaderMode = () => {
+    headerMode = hasHeaderInput.checked;
+    displayColumns = columnsForHeaderMode();
+    columnsByIndex = new Map(displayColumns.map(column => [column.index, column]));
+    headerInfo.textContent = headerMode
+      ? hasHeader ? 'La fila de títulos se conservará como encabezado.' : 'La primera fila se usará como encabezado y no se concatenará como registro.'
+      : hasHeader ? 'La fila que se importó como título se incluirá como primer registro.' : 'La primera fila se conservará como registro.';
+    renderColumns();
+    updateInfo();
+    renderOrder();
+  };
+  hasHeaderInput.onchange = updateHeaderMode;
+  noHeaderInput.onchange = updateHeaderMode;
   const updateInfo = () => {
-    const names = table.columns.filter(column => selected.has(column.index)).map(column => column.name);
+    const names = selected.map(index => columnsByIndex.get(index).name);
     info.textContent = names.length
-      ? `${names.length} columnas seleccionadas. El resultado conservará "${names[0]}" y las demás seleccionadas se eliminarán.`
+      ? `${names.length} columnas seleccionadas. Se concatenarán en el orden indicado y se conservará "${names[0]}"; las demás se eliminarán.`
       : 'Selecciona al menos dos columnas para unirlas.';
   };
-  const hint = el('p', 'hint', 'Se concatenan de izquierda a derecha. Las celdas vacías y los espacios al inicio o al final de cada valor se omiten. El separador inicial es un espacio; déjalo vacío para concatenar sin separador.');
+  const orderTitle = el('strong', null, 'Orden de concatenación (de izquierda a derecha)');
   updateSeparatorInfo();
-  body.append(hint, separatorLabel, separatorInfo, info, list);
+  body.append(headerOptions, headerInfo, separatorLabel, separatorInfo, info, list, orderTitle, orderList, orderStatus);
+  updateHeaderMode();
   updateInfo();
   const ok = await openModal({ title: 'Concatenar columnas', body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Concatenar', value: true, primary: true }] });
   if (!ok) return null;
-  return { columns: table.columns.filter(column => selected.has(column.index)).map(column => column.index), separator: separator.value };
+  return {
+    columns: selected.slice(),
+    columnNames: selected.map(index => columnsByIndex.get(index).name),
+    hasHeader: headerMode,
+    separator: separator.value,
+  };
 }

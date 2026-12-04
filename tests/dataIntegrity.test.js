@@ -27,7 +27,7 @@ test('columnas: ocultar no pierde datos; eliminar no toca el original; reinserta
   assert.equal(toCsv(dataStore.getWorkTable().columns, dataStore.getWorkTable().rows, { header: false }).split('\r\n')[0], '1,x,p');
   assert.equal(toCsv(dataStore.getWorkTable().view, dataStore.getWorkTable().rows, { header: false }).split('\r\n')[0], 'p,1');
   const t = dataStore.getWorkTable();
-  dataStore.deleteColumns(new Set([1]), [t.columns[2], t.columns[0]]);
+  dataStore.deleteColumns(new Set([1]), t.id);
   const n = dataStore.getWorkTable();
   assert.deepEqual(n.columns.map(c => c.name), ['a', 'c']); assert.deepEqual(n.rows[1].v, ['2', 'q']);
   assert.deepEqual(n.view.map(c => c.index), [1, 0]);
@@ -75,4 +75,140 @@ test('unir columnas permite separador vacío y rechaza selecciones inválidas', 
   assert.throws(() => dataStore.concatenateColumns(new Set([0, 3])), RangeError);
   dataStore.concatenateColumns(new Set([0, 2]), '');
   assert.deepEqual(dataStore.getWorkTable().rows[0].v, ['xz', 'y']);
+});
+
+test('cambiar el modo de títulos agrega y quita la primera fila sin perder datos', () => {
+  dataStore.load(
+    { fileName: 'sin-titulos.csv', hasHeader: false },
+    createColumns(['Columna 1', 'Columna 2']),
+    createRows([['3310627986', 'Ana'], ['1234567890', 'Luis']]),
+  );
+  const table = dataStore.getWorkTable();
+  dataStore.setHeaderMode(table.id, true);
+  assert.deepEqual(dataStore.getWorkTable().columns.map(column => column.name), ['3310627986', 'Ana']);
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v), [['1234567890', 'Luis']]);
+
+  dataStore.setHeaderMode(table.id, false);
+  assert.deepEqual(dataStore.getWorkTable().columns.map(column => column.name), ['Columna 1', 'Columna 2']);
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v), [
+    ['3310627986', 'Ana'], ['1234567890', 'Luis'],
+  ]);
+});
+
+test('cambiar a sin títulos restaura los encabezados interpretados como datos', () => {
+  dataStore.load(
+    { fileName: 'titulos-importados.csv', hasHeader: true, headerValues: ['telefono', 'nombre'] },
+    createColumns(['telefono', 'nombre']),
+    createRows([['3310627986', 'Ana']]),
+  );
+  const table = dataStore.getWorkTable();
+  dataStore.setHeaderMode(table.id, false);
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v), [
+    ['telefono', 'nombre'], ['3310627986', 'Ana'],
+  ]);
+  dataStore.restoreOriginal(table.id);
+  assert.deepEqual(dataStore.getWorkTable().columns.map(column => column.name), ['telefono', 'nombre']);
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v), [['3310627986', 'Ana']]);
+});
+
+test('mantiene los títulos alineados tras eliminar y concatenar columnas', () => {
+  dataStore.load(
+    { fileName: 'titulos-editados.csv', hasHeader: true, headerValues: ['Teléfono', 'Nombre', 'Zona'] },
+    createColumns(['Teléfono', 'Nombre', 'Zona']),
+    createRows([['3310627986', 'Ana', 'Norte']]),
+  );
+  const table = dataStore.getWorkTable();
+  dataStore.deleteColumns(new Set([2]), table.id);
+  dataStore.concatenateColumns([1, 0], ' / ');
+  dataStore.setHeaderMode(table.id, false);
+
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v), [
+    ['Nombre / Teléfono'], ['Ana / 3310627986'],
+  ]);
+});
+
+test('concatenar respeta el orden proporcionado por el usuario', () => {
+  dataStore.load({ fileName: 'orden.csv' }, createColumns(['primero', 'medio', 'último']), createRows([['A', 'B', 'C']]));
+  dataStore.concatenateColumns([2, 0]);
+  assert.deepEqual(dataStore.getWorkTable().columns.map(column => column.name), ['medio', 'último']);
+  assert.deepEqual(dataStore.getWorkTable().rows[0].v, ['B', 'C A']);
+});
+
+test('concatenar columnas actúa sobre la hoja seleccionada sin modificar otras hojas ni archivos', () => {
+  dataStore.load({ fileName: 'libro-a.xlsx' }, createColumns(['a', 'b']), createRows([['A', '1']]), [
+    { name: 'Hoja 2', columns: createColumns(['c', 'd']), rows: createRows([['B', '2']]) },
+    { name: 'Hoja 3', columns: createColumns(['e', 'f']), rows: createRows([['D', '4']]) },
+  ]);
+  const baseA = dataStore.getCurrentBaseId();
+  const [mainA, sheetA, sheetA2] = dataStore.getTables();
+  dataStore.setActive(sheetA.id);
+  dataStore.concatenateColumns(new Set([0, 1]), '-');
+  assert.deepEqual(dataStore.getActive().rows[0].v, ['B-2']);
+  assert.deepEqual(dataStore.getWorkTable().rows[0].v, ['A', '1']);
+  dataStore.setActive(sheetA2.id);
+  dataStore.concatenateColumns(new Set([0, 1]), '-');
+  assert.deepEqual(dataStore.getActive().rows[0].v, ['D-4']);
+
+  dataStore.load({ fileName: 'libro-b.xlsx' }, createColumns(['x', 'y']), createRows([['C', '3']]), [
+    { name: 'Hoja 2', columns: createColumns(['m', 'n']), rows: createRows([['E', '5']]) },
+  ]);
+  const sheetB = dataStore.getTables()[1];
+  dataStore.concatenateColumns(new Set([0, 1]), '-');
+  assert.deepEqual(dataStore.getWorkTable().rows[0].v, ['C-3']);
+  dataStore.setActive(sheetB.id);
+  dataStore.concatenateColumns(new Set([0, 1]), '-');
+  assert.deepEqual(dataStore.getActive().rows[0].v, ['E-5']);
+
+  dataStore.switchBase(baseA);
+  assert.equal(dataStore.getActive().id, sheetA2.id);
+  assert.deepEqual(dataStore.getActive().rows[0].v, ['D-4']);
+  assert.deepEqual(dataStore.getTables()[1].rows[0].v, ['B-2']);
+  assert.deepEqual(dataStore.getWorkTable().rows[0].v, ['A', '1']);
+  assert.equal(dataStore.getTables()[0].id, mainA.id);
+});
+
+test('las operaciones de filas, columnas y restauración se aplican a la hoja activa', () => {
+  dataStore.load({ fileName: 'operaciones.xlsx' }, createColumns(['principal']), createRows([['original']]), [
+    { name: 'Hoja editable', columns: createColumns(['a', 'b']), rows: createRows([['uno', '1'], ['dos', '2']]) },
+  ]);
+  const baseId = dataStore.getCurrentBaseId();
+  const [main, sheet] = dataStore.getTables();
+  dataStore.setActive(sheet.id);
+
+  const previous = dataStore.shuffleRows(sheet.id);
+  dataStore.setRows(previous, sheet.id);
+  const removed = dataStore.removeRows(new Set([previous[1].id]), sheet.id);
+  assert.equal(dataStore.getActive().rows.length, 1);
+  dataStore.reinsertRows(removed, baseId, sheet.id);
+  assert.equal(dataStore.getActive().rows.length, 2);
+
+  dataStore.deleteColumns(new Set([1]), sheet.id);
+  assert.deepEqual(dataStore.getActive().columns.map(column => column.name), ['a']);
+  assert.deepEqual(dataStore.getWorkTable().columns.map(column => column.name), ['principal']);
+  dataStore.restoreOriginal(sheet.id);
+  assert.deepEqual(dataStore.getActive().columns.map(column => column.name), ['a', 'b']);
+  assert.deepEqual(dataStore.getActive().rows.map(row => row.v), [['uno', '1'], ['dos', '2']]);
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v), [['original']]);
+  assert.equal(dataStore.getActive().id, sheet.id);
+  assert.equal(dataStore.getTables()[0].id, main.id);
+});
+
+test('bloquear o marcar operaciones afecta solo a la tabla indicada', () => {
+  dataStore.load({ fileName: 'historial.xlsx' }, createColumns(['a']), createRows([['1']]), [
+    { name: 'Hoja 2', columns: createColumns(['b']), rows: createRows([['2']]) },
+  ]);
+  const baseId = dataStore.getCurrentBaseId();
+  const [main, sheet] = dataStore.getTables();
+  operationManager.record({ baseId, dataset: main.id, destructive: true, undoable: true, undo: () => {} });
+  operationManager.record({ baseId, dataset: sheet.id, destructive: true, undoable: true, undo: () => {} });
+
+  operationManager.lockUndo(baseId, sheet.id);
+  let entries = operationManager.list().slice(-2);
+  assert.equal(entries[0].undoable, true);
+  assert.equal(entries[1].undoable, false);
+
+  operationManager.markAllUndone(baseId, sheet.id);
+  entries = operationManager.list().slice(-2);
+  assert.equal(entries[0].undone, false);
+  assert.equal(entries[1].undone, true);
 });

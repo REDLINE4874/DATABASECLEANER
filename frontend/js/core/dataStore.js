@@ -1,19 +1,48 @@
 // Estado central con varias bases cargadas a la vez. `state` apunta a la base activa; cada base
 // conserva sus propios datos originales, de trabajo y pestañas de resultados.
-import { createTable, computeStats } from './dataModel.js';
+import { createColumns, createRows, createTable, computeStats, uniqueHeaders } from './dataModel.js';
 
 const bases = [], listeners = new Set();
 let state = null, seq = 0;
 const emit = () => listeners.forEach(fn => fn());
-const touch = b => { b.stats = null; b.activeId = b.work.id; emit(); };
+const snapshotTable = table => Object.freeze({
+  columns: table.columns,
+  rows: Object.freeze(table.rows.slice()),
+  hasHeader: table.hasHeader,
+  headerValues: table.headerValues ? Object.freeze(table.headerValues.slice()) : null,
+});
+const getTable = (base, id) => id === base.work.id ? base.work : base.tables.find(table => table.id === id);
+const updateTable = (base, id, update) => {
+  if (base.work.id === id) {
+    base.work = update(base.work);
+    base.stats = null;
+  } else {
+    const index = base.tables.findIndex(table => table.id === id);
+    if (index < 0) throw new Error(`No se encontró la tabla seleccionada: ${id}`);
+    base.tables[index] = update(base.tables[index]);
+  }
+  emit();
+};
 
 export const dataStore = {
   /** Agrega una base nueva (no reemplaza las existentes) y la activa. Las filas se comparten por referencia. */
   load(meta, columns, rows, additionalTables = [], initialStats = null) {
-    const work = createTable({ name: meta.sheetName || 'Datos de trabajo', columns, rows: rows.slice() });
-    const tables = additionalTables.map(({ name, columns: sheetColumns, rows: sheetRows }) =>
-      createTable({ name, columns: sheetColumns, rows: sheetRows, kind: 'sheet' }));
-    state = { id: `b${++seq}`, meta: Object.freeze({ ...meta }), original: Object.freeze({ columns, rows: Object.freeze(rows.slice()) }),
+    const hasHeader = meta.hasHeader !== false;
+    const headerValues = hasHeader ? (meta.headerValues || columns.map(column => column.name)) : null;
+    const work = {
+      ...createTable({ name: meta.sheetName || 'Datos de trabajo', columns, rows: rows.slice() }),
+      hasHeader, headerValues,
+    };
+    const tables = additionalTables.map(({ name, columns: sheetColumns, rows: sheetRows, hasHeader: sheetHasHeader, headerValues: sheetHeaderValues }) => {
+      const currentHasHeader = sheetHasHeader ?? hasHeader;
+      const table = {
+        ...createTable({ name, columns: sheetColumns, rows: sheetRows, kind: 'sheet' }),
+        hasHeader: currentHasHeader,
+        headerValues: currentHasHeader ? (sheetHeaderValues || sheetColumns.map(column => column.name)) : null,
+      };
+      return { ...table, original: snapshotTable(table) };
+    });
+    state = { id: `b${++seq}`, meta: Object.freeze({ ...meta }), original: snapshotTable(work),
       work, stats: initialStats, tables, activeId: work.id };
     bases.push(state); emit();
   },
@@ -42,78 +71,163 @@ export const dataStore = {
   },
   getMeta: () => state?.meta,
   getOriginal: () => state?.original,
+  getTableOriginal(id = state.activeId) {
+    const table = getTable(state, id);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${id}`);
+    return table.id === state.work.id ? state.original : table.original;
+  },
+  getHeaderModeColumns(id, hasHeader) {
+    const table = getTable(state, id);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${id}`);
+    if (table.hasHeader === hasHeader) return table.columns;
+    if (!hasHeader) return createColumns(table.columns.map((_, index) => `Columna ${index + 1}`));
+    if (!table.rows.length) throw new RangeError('No hay una fila de datos para usar como encabezados.');
+    return createColumns(uniqueHeaders(table.rows[0].v).names);
+  },
   getWorkTable: () => state?.work,
   getStats() { return state ? (state.stats ||= computeStats(state.work)) : null; },
   getTables: () => [state.work, ...state.tables],
   getActive() { return this.getTables().find(t => t.id === state.activeId) || state.work; },
   setActive(id) { state.activeId = id; emit(); },
-  addTable(t) { state.tables.push(t); state.activeId = t.id; emit(); },
-  closeTable(id) { state.tables = state.tables.filter(t => t.id !== id); if (state.activeId === id) state.activeId = state.work.id; emit(); },
-  /** Elimina de los datos de trabajo las filas con esos ids y devuelve las eliminadas (para poder deshacer). */
-  removeRows(ids) {
-    const removed = [], kept = [];
-    for (const r of state.work.rows) (ids.has(r.id) ? removed : kept).push(r);
-    state.work = { ...state.work, rows: kept }; touch(state); return removed;
+  addTable(t) {
+    const table = { ...t, hasHeader: t.hasHeader ?? true };
+    state.tables.push({ ...table, original: t.original || snapshotTable(table) });
+    state.activeId = t.id; emit();
   },
-  /** Mezcla aleatoriamente las filas de trabajo y devuelve el orden anterior para poder deshacerlo. */
-  shuffleWorkRows() {
-    const previous = state.work.rows.slice();
+  closeTable(id) { state.tables = state.tables.filter(t => t.id !== id); if (state.activeId === id) state.activeId = state.work.id; emit(); },
+  /** Elimina filas de la tabla indicada y devuelve las eliminadas para poder deshacer. */
+  removeRows(ids, tableId = state.activeId) {
+    const table = getTable(state, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    const removed = [], kept = [];
+    for (const r of table.rows) (ids.has(r.id) ? removed : kept).push(r);
+    updateTable(state, tableId, current => ({ ...current, rows: kept }));
+    return removed;
+  },
+  /** Mezcla aleatoriamente las filas de la tabla indicada y devuelve el orden anterior. */
+  shuffleRows(tableId = state.activeId) {
+    const table = getTable(state, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    const previous = table.rows.slice();
     const rows = previous.slice();
     for (let i = rows.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [rows[i], rows[j]] = [rows[j], rows[i]];
     }
-    state.work = { ...state.work, rows };
-    touch(state);
+    updateTable(state, tableId, current => ({ ...current, rows }));
     return previous;
   },
-  /** Restaura un orden de filas guardado por una operación reversible. */
-  setWorkRows(rows) {
-    state.work = { ...state.work, rows: rows.slice() };
-    touch(state);
+  /** Restaura las filas guardadas por una operación reversible. */
+  setRows(rows, tableId = state.activeId) {
+    updateTable(state, tableId, current => ({ ...current, rows: rows.slice() }));
   },
-  /** Devuelve filas eliminadas a su posición original en la base indicada (por defecto la activa). */
-  reinsertRows(rows, baseId) {
+  setHeaderMode(tableId, hasHeader) {
+    if (typeof hasHeader !== 'boolean') throw new TypeError('La opción de encabezados debe ser booleana.');
+    const table = getTable(state, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    if (table.hasHeader === hasHeader) return;
+    if (hasHeader) {
+      if (!table.rows.length) throw new RangeError('No hay una fila de datos para usar como encabezados.');
+      const headerValues = table.rows[0].v.map(value => String(value ?? ''));
+      const columns = createColumns(uniqueHeaders(headerValues).names);
+      updateTable(state, tableId, current => ({
+        ...current,
+        columns,
+        rows: current.rows.slice(1),
+        hasHeader: true,
+        headerValues,
+        view: current.view ? current.view.map(column => columns[column.index]) : null,
+      }));
+      return;
+    }
+    const headerValues = (table.headerValues || table.columns.map(column => column.name)).map(value => String(value ?? ''));
+    const columns = createColumns(table.columns.map((_, index) => `Columna ${index + 1}`));
+    const firstRow = createRows([headerValues])[0];
+    updateTable(state, tableId, current => ({
+      ...current,
+      columns,
+      rows: [firstRow, ...current.rows],
+      hasHeader: false,
+      headerValues: null,
+      view: current.view ? current.view.map(column => columns[column.index]) : null,
+    }));
+  },
+  /** Devuelve filas eliminadas a su posición original en la tabla indicada. */
+  reinsertRows(rows, baseId, tableId) {
     const b = baseId ? bases.find(x => x.id === baseId) : state; if (!b) return;
-    const pos = new Map(b.original.rows.map((r, i) => [r.id, i]));
-    b.work = { ...b.work, rows: [...b.work.rows, ...rows].sort((x, y) => pos.get(x.id) - pos.get(y.id)) }; touch(b);
+    const id = tableId || b.activeId || b.work.id;
+    const table = getTable(b, id);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${id}`);
+    const original = table.id === b.work.id ? b.original : table.original;
+    if (!original) throw new Error(`No hay datos originales disponibles para la tabla: ${id}`);
+    const pos = new Map(original.rows.map((r, i) => [r.id, i]));
+    updateTable(b, id, current => ({
+      ...current,
+      rows: [...current.rows, ...rows].sort((x, y) => pos.get(x.id) - pos.get(y.id)),
+    }));
   },
   setView(id, view) {
     if (state.work.id === id) state.work = { ...state.work, view };
     else state.tables = state.tables.map(t => (t.id === id ? { ...t, view } : t));
     emit();
   },
-  /** Elimina columnas de los datos de trabajo creando filas nuevas (los datos originales no se tocan). */
-  deleteColumns(idxs) {
-    const keep = state.work.columns.filter(c => !idxs.has(c.index));
+  /** Elimina columnas de la tabla indicada creando filas nuevas (los datos originales no se tocan). */
+  deleteColumns(idxs, tableId = state.activeId) {
+    const table = getTable(state, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    const keep = table.columns.filter(c => !idxs.has(c.index));
     const map = new Map(keep.map((c, i) => [c.index, { index: i, name: c.name }]));
-    const rows = state.work.rows.map(r => ({ id: r.id, v: keep.map(c => r.v[c.index]) }));
-    state.work = { ...state.work, columns: [...map.values()], rows,
-      view: state.work.view ? state.work.view.filter(c => !idxs.has(c.index)).map(c => map.get(c.index)) : null };
-    touch(state);
+    const rows = table.rows.map(r => ({ id: r.id, v: keep.map(c => r.v[c.index]) }));
+    updateTable(state, tableId, current => ({
+      ...current,
+      columns: [...map.values()],
+      rows,
+      headerValues: current.hasHeader && current.headerValues
+        ? keep.map(column => current.headerValues[column.index] ?? '')
+        : current.headerValues,
+      view: current.view ? current.view.filter(c => !idxs.has(c.index)).map(c => map.get(c.index)) : null,
+    }));
   },
   /** Une las columnas seleccionadas en la primera, sin modificar los datos originales. */
   concatenateColumns(idxs, separator = ' ') {
     if (typeof separator !== 'string') throw new TypeError('El separador debe ser texto.');
-    const selected = state.work.columns.filter(c => idxs.has(c.index));
-    if (selected.length < 2 || selected.length !== idxs.size) throw new RangeError('Selecciona al menos dos columnas válidas.');
-    const firstIndex = selected[0].index;
-    const keep = state.work.columns.filter(c => !idxs.has(c.index) || c.index === firstIndex);
+    const active = this.getActive();
+    const orderedIndexes = Array.from(idxs);
+    const selectedIndexes = new Set(orderedIndexes);
+    const columnsByIndex = new Map(active.columns.map(column => [column.index, column]));
+    if (orderedIndexes.length < 2 || selectedIndexes.size !== orderedIndexes.length
+      || orderedIndexes.some(index => !columnsByIndex.has(index))) {
+      throw new RangeError('Selecciona al menos dos columnas válidas.');
+    }
+    const selected = orderedIndexes.map(index => columnsByIndex.get(index));
+    const firstIndex = orderedIndexes[0];
+    const keep = active.columns.filter(c => !selectedIndexes.has(c.index) || c.index === firstIndex);
     const indexes = new Map(keep.map((c, i) => [c.index, i]));
     const columns = keep.map((c, index) => ({ index, name: c.name }));
     const mergedColumn = columns[indexes.get(firstIndex)];
-    const rows = state.work.rows.map(row => {
+    const rows = active.rows.map(row => {
       const mergedValue = selected.map(c => String(row.v[c.index] ?? '').trim()).filter(Boolean).join(separator);
       return { id: row.id, v: keep.map(c => c.index === firstIndex ? mergedValue : row.v[c.index]) };
     });
-    const view = state.work.view
-      ? [...new Set(state.work.view.map(c => idxs.has(c.index) ? mergedColumn : columns[indexes.get(c.index)]))]
+    const headerValues = active.hasHeader && active.headerValues
+      ? keep.map(column => column.index === firstIndex
+        ? selected.map(c => String(active.headerValues[c.index] ?? '').trim()).filter(Boolean).join(separator)
+        : active.headerValues[column.index] ?? '')
+      : active.headerValues;
+    const view = active.view
+      ? [...new Set(active.view.map(c => selectedIndexes.has(c.index) ? mergedColumn : columns[indexes.get(c.index)]))]
       : null;
-    state.work = { ...state.work, columns, rows, view };
-    touch(state);
+    updateTable(state, active.id, current => ({ ...current, columns, rows, headerValues, view }));
   },
-  restoreOriginal() {
-    state.work = { ...state.work, columns: state.original.columns, rows: state.original.rows.slice(), view: null }; touch(state);
+  restoreOriginal(tableId = state.activeId) {
+    const table = getTable(state, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    const original = table.id === state.work.id ? state.original : table.original;
+    if (!original) throw new Error(`No hay datos originales disponibles para la tabla: ${tableId}`);
+    updateTable(state, tableId, current => ({
+      ...current, columns: original.columns, rows: original.rows.slice(), hasHeader: original.hasHeader,
+      headerValues: original.headerValues, view: null,
+    }));
   },
   subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };

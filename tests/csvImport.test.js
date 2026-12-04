@@ -28,6 +28,21 @@ test('informa filas inconsistentes y encabezados repetidos/vacíos sin perder da
 test('sin encabezado: todas las filas son datos', () => {
   const ds = buildDataset(parse('1;2\n3;4').data, { hasHeader: false });
   assert.equal(ds.rows.length, 2); assert.equal(ds.columns[0].name, 'Columna 1');
+  assert.equal(ds.headerValues, null);
+});
+
+test('preserva los títulos originales alineados con las columnas conservadas', () => {
+  const ds = buildDataset(parse('id,,nombre\n001,,Ana').data, { hasHeader: true });
+  assert.deepEqual(ds.headerValues, ['id', 'nombre']);
+});
+
+test('columnas sin encabezado pueden concatenarse en el orden elegido', () => {
+  const ds = buildDataset(parse(',nombre\n001,Ana\n002,Luisa').data, { hasHeader: true });
+  assert.equal(ds.columns[0].name, 'Columna 1');
+  dataStore.load({ fileName: 'sin-titulo.csv' }, ds.columns, ds.rows);
+  dataStore.concatenateColumns([1, 0]);
+  assert.deepEqual(dataStore.getWorkTable().columns.map(column => column.name), ['nombre']);
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v), [['Ana 001'], ['Luisa 002']]);
 });
 
 test('dataStore: original y trabajo comparten valores y ids estables', () => {

@@ -160,14 +160,14 @@ async function startMerge() {
 
 async function startImport(file) {
   const isExcel = /\.(xlsx|xls)$/i.test(file.name);
-  const opts = { delimiter: '', hasHeader: true, encoding: 'UTF-8' };
+  const opts = { delimiter: '', hasHeader: false, encoding: 'UTF-8' };
   const body = el('div'), controls = el('div', 'form-row'), info = el('p', 'hint'), box = el('div', 'preview-box');
   const field = (label, input) => { const l = el('label'); l.append(label + ' ', input); return l; };
   const dSel = el('select'); DELIMS.forEach(([v, t]) => dSel.append(new Option(t, v)));
   const eSel = el('select'); [['UTF-8', 'UTF-8'], ['ISO-8859-1', 'Latin-1 (ISO-8859-1)'], ['windows-1252', 'Windows-1252']].forEach(([v, t]) => eSel.append(new Option(t, v)));
-  const hChk = el('input'); hChk.type = 'checkbox'; hChk.checked = true;
+  const hChk = el('input'); hChk.type = 'checkbox'; hChk.checked = opts.hasHeader;
   if (!isExcel) controls.append(field('Delimitador', dSel), field('Codificación', eSel));
-  controls.append(field('La primera fila contiene encabezados', hChk));
+  controls.append(field('La primera fila contiene títulos', hChk));
   body.append(controls, info, box);
   let token = 0, detected = ',';
   async function refresh() {
@@ -200,10 +200,14 @@ async function startImport(file) {
     const extraSheets = [];
     for (const sheet of (r.sheets || []).slice(1)) {
       const sheetData = await buildDatasetAsync(sheet.data, opts);
-      extraSheets.push({ name: sheet.name, columns: sheetData.columns, rows: sheetData.rows });
+      extraSheets.push({
+        name: sheet.name, columns: sheetData.columns, rows: sheetData.rows,
+        hasHeader: opts.hasHeader, headerValues: sheetData.headerValues,
+      });
     }
     dataStore.load({ fileName: file.name, size: file.size, delimiter: r.meta.delimiter, encoding: opts.encoding,
-      hasHeader: opts.hasHeader, importedAt: new Date().toISOString(), report: ds.report, sheetNames: r.sheets?.map(s => s.name) }, ds.columns, ds.rows, extraSheets,
+      hasHeader: opts.hasHeader, headerValues: ds.headerValues,
+      importedAt: new Date().toISOString(), report: ds.report, sheetNames: r.sheets?.map(s => s.name) }, ds.columns, ds.rows, extraSheets,
       { rows: ds.report.totalRows, columns: ds.report.columns, cells: ds.report.totalRows * ds.report.columns,
         empty: ds.report.emptyCells, completeness: ds.report.totalRows * ds.report.columns
           ? (1 - ds.report.emptyCells / (ds.report.totalRows * ds.report.columns)) * 100 : 100 });
@@ -252,12 +256,12 @@ document.addEventListener('drop', e => {
 });
 $('merge-btn').onclick = startMerge;
 $('shuffle-btn').onclick = () => {
-  const t = dataStore.getWorkTable();
+  const t = dataStore.getActive();
   if (t.rows.length < 2) return notify('info', 'Se necesitan al menos 2 registros para cambiar su orden.');
-  const baseId = dataStore.getCurrentBaseId(), previous = dataStore.shuffleWorkRows();
+  const baseId = dataStore.getCurrentBaseId(), previous = dataStore.shuffleRows(t.id);
   rec({ type: 'shuffle', params: {}, dataset: t.id, affected: previous.length, destructive: true, undoable: true,
-    undo: () => { dataStore.switchBase(baseId); dataStore.setWorkRows(previous); } });
-  notify('success', `Se aleatorizó el orden de ${previous.length.toLocaleString()} registros.`);
+    undo: () => { dataStore.switchBase(baseId); dataStore.setRows(previous, t.id); } });
+  notify('success', `Se aleatorizó el orden de ${previous.length.toLocaleString()} registros en "${t.name}".`);
 };
 
 // ---- Herramientas (Fase 3): cada resultado crea una pestaña; la tabla de trabajo no cambia ----
@@ -271,10 +275,10 @@ $('filter-btn').onclick = async () => {
   const name = `Sin ${t.columns[p.col].name}: ${what}`.slice(0, 40);
   dataStore.addTable(createTable({ name: `${name} (${rows.length.toLocaleString()})`, kind: 'filter', columns: t.columns, rows }));
   rec({ type: 'filter-exclude-values', params: { column: t.columns[p.col].name, values: [...p.values] }, dataset: t.id, affected: rows.length });
-  notify('success', `Se creó una pestaña con ${rows.length.toLocaleString()} registros, excluyendo los valores seleccionados. Los datos de trabajo no cambiaron.`);
+  notify('success', `Se creó una pestaña con ${rows.length.toLocaleString()} registros, excluyendo los valores seleccionados. La tabla seleccionada no cambió.`);
 };
 $('phone-prefix-btn').onclick = async () => {
-  const t = dataStore.getWorkTable(), p = await phonePrefixDialog(t);
+  const t = dataStore.getActive(), p = await phonePrefixDialog(t);
   if (!p) return;
   const previous = t.rows;
   let affected = 0;
@@ -287,10 +291,10 @@ $('phone-prefix-btn').onclick = async () => {
   });
   if (!affected) return notify('info', 'No hay valores con más de 10 dígitos en esa columna.');
   const baseId = dataStore.getCurrentBaseId();
-  dataStore.setWorkRows(rows);
+  dataStore.setRows(rows, t.id);
   rec({ type: 'remove-phone-prefix', params: { column: t.columns[p.col].name, digitsRemoved: 2, onlyWhenLongerThan: 10 }, dataset: t.id, affected,
-    destructive: true, undoable: true, undo: () => { dataStore.switchBase(baseId); dataStore.setWorkRows(previous); } });
-  notify('success', `Se quitaron los primeros 2 dígitos de ${affected.toLocaleString()} registros.`);
+    destructive: true, undoable: true, undo: () => { dataStore.switchBase(baseId); dataStore.setRows(previous, t.id); } });
+  notify('success', `Se quitaron los primeros 2 dígitos de ${affected.toLocaleString()} registros en "${t.name}".`);
 };
 $('dup-btn').onclick = async () => {
   const t = dataStore.getActive(), p = await duplicateDialog(t.columns);
@@ -300,7 +304,7 @@ $('dup-btn').onclick = async () => {
   duplicateBaseId = dataStore.getCurrentBaseId();
   updateDuplicateStat();
   if (!groups.length) return notify('info', 'No se encontraron duplicados con esos criterios.');
-  const canDelete = t.kind === 'work';
+  const canDelete = t.kind === 'work' || t.kind === 'sheet';
   const actions = [{ label: 'Cerrar', value: false }, { label: 'Resaltar en la tabla', value: 'highlight' }, { label: 'Crear tabla de duplicados', value: 'table', primary: !canDelete }];
   if (canDelete) actions.push({ label: 'Eliminar excedentes (conservar el primero)', value: 'first' }, { label: 'Eliminar excedentes (conservar el último)', value: 'last' }, { label: 'Elegir manualmente qué conservar', value: 'manual' });
   const choice = await openModal({ title: 'Resultado de duplicados', actions,
@@ -333,21 +337,21 @@ $('dup-btn').onclick = async () => {
     if (!ok) return notify('info', 'Selección cancelada. No se modificó ningún dato.');
     const rm = rowsToRemove(groups, 'manual', manual);
     const confirm = await openModal({ title: 'Confirmar eliminación', actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar registros', value: true, primary: true }],
-      body: el('p', null, `Se eliminarán ${rm.length.toLocaleString()} de ${t.rows.length.toLocaleString()} registros de los datos de trabajo. El archivo original no se modifica.`) });
+      body: el('p', null, `Se eliminarán ${rm.length.toLocaleString()} de ${t.rows.length.toLocaleString()} registros de "${t.name}". El archivo original no se modifica.`) });
     if (!confirm) return notify('info', 'Eliminación cancelada. No se modificó ningún dato.');
     const ids = new Set(rm.map(r => r.id));
-    const baseId = dataStore.getCurrentBaseId(), removed = dataStore.removeRows(ids);
-    rec({ type: 'delete-duplicates', params: { ...p, keep: 'manual', manual: [...manual.entries()].map(([idx, id]) => ({ group: idx, id })) }, dataset: t.id, affected: removed.length, destructive: true, undoable: true, undo: () => dataStore.reinsertRows(removed, baseId) });
-    notify('success', `${rm.length.toLocaleString()} registros duplicados eliminados de los datos de trabajo.`);
+    const baseId = dataStore.getCurrentBaseId(), removed = dataStore.removeRows(ids, t.id);
+    rec({ type: 'delete-duplicates', params: { ...p, keep: 'manual', manual: [...manual.entries()].map(([idx, id]) => ({ group: idx, id })) }, dataset: t.id, affected: removed.length, destructive: true, undoable: true, undo: () => dataStore.reinsertRows(removed, baseId, t.id) });
+    notify('success', `${rm.length.toLocaleString()} registros duplicados eliminados de "${t.name}".`);
   } else if (choice === 'first' || choice === 'last') {
     const rm = rowsToRemove(groups, choice);
     const ok = await openModal({ title: 'Confirmar eliminación', actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar registros', value: true, primary: true }],
-      body: el('p', null, `Se eliminarán ${rm.length.toLocaleString()} de ${t.rows.length.toLocaleString()} registros de los datos de trabajo. El archivo original no se modifica.`) });
+      body: el('p', null, `Se eliminarán ${rm.length.toLocaleString()} de ${t.rows.length.toLocaleString()} registros de "${t.name}". El archivo original no se modifica.`) });
     if (!ok) return notify('info', 'Eliminación cancelada. No se modificó ningún dato.');
     const ids = new Set(rm.map(r => r.id));
-    const baseId = dataStore.getCurrentBaseId(), removed = dataStore.removeRows(ids);
-    rec({ type: 'delete-duplicates', params: { ...p, keep: choice }, dataset: t.id, affected: removed.length, destructive: true, undoable: true, undo: () => dataStore.reinsertRows(removed, baseId) });
-    notify('success', `${rm.length.toLocaleString()} registros duplicados eliminados de los datos de trabajo.`);
+    const baseId = dataStore.getCurrentBaseId(), removed = dataStore.removeRows(ids, t.id);
+    rec({ type: 'delete-duplicates', params: { ...p, keep: choice }, dataset: t.id, affected: removed.length, destructive: true, undoable: true, undo: () => dataStore.reinsertRows(removed, baseId, t.id) });
+    notify('success', `${rm.length.toLocaleString()} registros duplicados eliminados de "${t.name}".`);
   }
 };
 
@@ -395,14 +399,15 @@ $('undo-btn').onclick = () => {
     : `Se deshizo la eliminación de ${e.affected.toLocaleString()} registros.`);
 };
 $('restore-btn').onclick = async () => {
-  const cur = dataStore.getWorkTable().rows.length, orig = dataStore.getOriginal().rows.length;
+  const t = dataStore.getActive(), original = dataStore.getTableOriginal(t.id);
+  const cur = t.rows.length, orig = original.rows.length;
   const ok = await openModal({ title: 'Restaurar datos originales', actions: [{ label: 'Cancelar', value: false }, { label: 'Restaurar', value: true, primary: true }],
-    body: el('p', null, `Los datos de trabajo (${cur.toLocaleString()} registros) volverán a los datos importados (${orig.toLocaleString()} registros). Las pestañas de resultados no cambian.`) });
+    body: el('p', null, `La tabla "${t.name}" (${cur.toLocaleString()} registros) volverá a su estado original (${orig.toLocaleString()} registros).`) });
   if (!ok) return;
-  operationManager.markAllUndone(dataStore.getCurrentBaseId());
-  dataStore.restoreOriginal();
-  rec({ type: 'restore', params: {}, dataset: 'work', affected: orig, destructive: true });
-  notify('success', 'Datos de trabajo restaurados al estado original.');
+  operationManager.markAllUndone(dataStore.getCurrentBaseId(), t.id);
+  dataStore.restoreOriginal(t.id);
+  rec({ type: 'restore', params: {}, dataset: t.id, affected: orig, destructive: true });
+  notify('success', `"${t.name}" se restauró a su estado original.`);
 };
 const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'delete-duplicates': 'Eliminación de duplicados', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
 OP_NAMES.shuffle = 'Aleatorización de registros';
@@ -423,32 +428,36 @@ $('history-btn').onclick = async () => {
     actions: [{ label: 'Cerrar', value: false }] });
 };
 
-// ---- Columnas: las no marcadas se eliminan de los datos de trabajo ----
+// ---- Columnas: las no marcadas se eliminan de la tabla seleccionada ----
 $('cols-btn').onclick = async () => {
-  const t = dataStore.getWorkTable(), p = await columnsDialog(t);
+  const t = dataStore.getActive(), p = await columnsDialog(t);
   if (!p) return;
   if (p.remove.length === t.columns.length) return notify('warning', 'Marca al menos una columna para conservarla.');
   if (!p.remove.length) return notify('info', 'No seleccionaste columnas para eliminar.');
   const names = p.remove.map(c => c.name).join(', ');
   const ok = await openModal({ title: 'Confirmar eliminación de columnas', actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar columnas', value: true, primary: true }],
-    body: el('p', null, `Se eliminarán ${p.remove.length} columna(s) (${names}) de ${t.rows.length.toLocaleString()} registros de los datos de trabajo. Se puede revertir con "Restaurar datos originales", pero las eliminaciones de registros anteriores dejarán de poder deshacerse.`) });
+    body: el('p', null, `Se eliminarán ${p.remove.length} columna(s) (${names}) de "${t.name}". Puedes volver a su estructura original con "Restaurar datos originales".`) });
   if (!ok) return notify('info', 'Eliminación cancelada. No se modificó ningún dato.');
-  operationManager.lockUndo(dataStore.getCurrentBaseId());
-  dataStore.deleteColumns(new Set(p.remove.map(c => c.index)));
+  operationManager.lockUndo(dataStore.getCurrentBaseId(), t.id);
+  dataStore.deleteColumns(new Set(p.remove.map(c => c.index)), t.id);
   rec({ type: 'delete-columns', params: { columns: names }, dataset: t.id, affected: p.remove.length, destructive: true });
   notify('success', `${p.remove.length} columna(s) eliminada(s). Quedan ${t.columns.length - p.remove.length}.`);
 };
 $('concat-columns-btn').onclick = async () => {
-  const t = dataStore.getWorkTable(), p = await concatenateColumnsDialog(t);
+  const t = dataStore.getActive(), p = await concatenateColumnsDialog(t);
   if (!p) return;
   if (p.columns.length < 2) return notify('warning', 'Selecciona al menos dos columnas para unirlas.');
-  const selectedColumns = p.columns.map(index => t.columns[index]);
+  if (p.hasHeader && t.hasHeader === false && !t.rows.length) {
+    return notify('warning', 'No hay una fila de datos para usar como encabezados.');
+  }
+  const selectedColumns = p.columns.map((index, position) => ({ index, name: p.columnNames[position] }));
   const removedNames = selectedColumns.slice(1).map(column => column.name).join(', ');
   const ok = await openModal({ title: 'Confirmar concatenación de columnas', actions: [{ label: 'Cancelar', value: false }, { label: 'Concatenar', value: true, primary: true }],
-    body: el('p', null, `Los valores de ${selectedColumns.map(column => `"${column.name}"`).join(', ')} se concatenarán en "${selectedColumns[0].name}". Las columnas ${removedNames} se eliminarán de los datos de trabajo; puedes volver a los datos importados con "Restaurar datos originales".`) });
+    body: el('p', null, `Los valores de ${selectedColumns.map(column => `"${column.name}"`).join(', ')} se concatenarán en "${selectedColumns[0].name}". ${p.hasHeader ? 'La primera fila se tratará como títulos.' : 'La primera fila se conservará como dato.'} Las columnas ${removedNames} se eliminarán de "${t.name}"; puedes restaurar su estado original con "Restaurar datos originales".`) });
   if (!ok) return notify('info', 'Concatenación cancelada. No se modificó ningún dato.');
-  operationManager.lockUndo(dataStore.getCurrentBaseId());
-  dataStore.concatenateColumns(new Set(p.columns), p.separator);
-  rec({ type: 'concatenate-columns', params: { columns: selectedColumns.map(column => column.name), separator: p.separator }, dataset: t.id, affected: p.columns.length, destructive: true });
+  operationManager.lockUndo(dataStore.getCurrentBaseId(), t.id);
+  dataStore.setHeaderMode(t.id, p.hasHeader);
+  dataStore.concatenateColumns(p.columns, p.separator);
+  rec({ type: 'concatenate-columns', params: { columns: selectedColumns.map(column => column.name), separator: p.separator, hasHeader: p.hasHeader }, dataset: t.id, affected: p.columns.length, destructive: true });
   notify('success', `Se concatenaron ${p.columns.length} columnas en "${selectedColumns[0].name}".`);
 };

@@ -14,8 +14,14 @@ export const operationManager = {
     if (!e) return null;
     e.undo(); e.undone = true; emit(); return e;
   },
-  /** Tras un cambio de estructura (columnas) las operaciones previas ya no son reversibles. */
-  lockUndo(baseId) { log.forEach(e => { if (e.baseId === baseId) e.undoable = false; }); emit(); },
-  markAllUndone(baseId) { log.forEach(e => { if (e.destructive && e.baseId === baseId) e.undone = true; }); emit(); },
+  /** Tras un cambio de estructura las operaciones previas de esa tabla ya no son reversibles. */
+  lockUndo(baseId, dataset) {
+    log.forEach(e => { if (e.baseId === baseId && (!dataset || e.dataset === dataset)) e.undoable = false; });
+    emit();
+  },
+  markAllUndone(baseId, dataset) {
+    log.forEach(e => { if (e.destructive && e.baseId === baseId && (!dataset || e.dataset === dataset)) e.undone = true; });
+    emit();
+  },
   subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };

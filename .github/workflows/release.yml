@@ -26,6 +26,35 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      - name: Eliminar la Release anterior si existe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $headers = @{
+            Accept = 'application/vnd.github+json'
+            Authorization = "Bearer $env:GH_TOKEN"
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          $releaseUrl = "https://api.github.com/repos/$env:REPOSITORY/releases/tags/$env:RELEASE_TAG"
+          try {
+            $release = Invoke-RestMethod -Uri $releaseUrl -Headers $headers
+          } catch {
+            $statusCode = [int]$_.Exception.Response.StatusCode
+            if ($statusCode -eq 404) {
+              $release = $null
+              Write-Host "No existe una Release anterior para $env:RELEASE_TAG."
+            } else {
+              throw
+            }
+          }
+          if ($release) {
+            Invoke-RestMethod -Method Delete -Uri "https://api.github.com/repos/$env:REPOSITORY/releases/$($release.id)" -Headers $headers | Out-Null
+            Write-Host "Se eliminó la Release anterior para $env:RELEASE_TAG."
+          }
+
       - name: Compilar y publicar la release
         uses: tauri-apps/tauri-action@v1
         env:

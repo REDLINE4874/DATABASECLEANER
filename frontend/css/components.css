@@ -80,6 +80,15 @@ select { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events
 .duplicate-options { display: grid; gap: 0; }
 .duplicate-options label { margin: 0; }
 .duplicate-column-list label:has(input:checked) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-soft)); }
+.concat-header-options { display: flex; flex-wrap: wrap; gap: .55rem 1rem; margin: 0; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: 10px; }
+.concat-header-options legend { padding-inline: .3rem; font-weight: 600; }
+.concat-header-options label { display: inline-flex; align-items: center; gap: .4rem; }
+.concat-order-list { display: grid; gap: .35rem; max-height: 24vh; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.concat-order-item { display: flex; align-items: center; gap: .55rem; min-width: 0; padding: .4rem .55rem; border-radius: 9px; background: var(--surface-soft); }
+.concat-order-number { color: var(--muted); font-variant-numeric: tabular-nums; }
+.concat-order-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.concat-order-controls { display: flex; gap: .35rem; }
+.concat-order-controls .btn { min-width: 40px; padding-inline: .55rem; }
 details.report > summary { display: flex; align-items: center; gap: .55rem; }
 details.report > summary::marker { color: var(--accent); }
 details.report[open] > summary { margin-bottom: .65rem; color: var(--accent); }
