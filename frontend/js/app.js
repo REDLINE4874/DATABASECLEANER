@@ -6,7 +6,7 @@ import { openModal } from './ui/modalManager.js';
 import { createTable, createColumns, createRows } from './core/dataModel.js';
 import { filterByValues } from './services/filterService.js';
 import { findDuplicates, rowsToRemove } from './services/duplicateService.js';
-import { columnsDialog } from './ui/toolDialogs.js';
+import { columnsDialog, concatenateColumnsDialog } from './ui/toolDialogs.js';
 import { mergeDialog } from './ui/mergeDialog.js';
 import { renderTabs } from './ui/tabManager.js';
 import { toCsv, toXlsx, saveFile } from './services/csvExportService.js';
@@ -149,13 +149,13 @@ function renderBases() {
 }
 
 async function startMerge() {
-  const bases = dataStore.getBases();
-  if (bases.length < 2) return notify('warning', 'Carga al menos 2 bases (archivos CSV) para poder combinarlas.');
-  const r = await mergeDialog(bases, id => dataStore.getBaseFile(id));
+  const sources = dataStore.getMergeSources();
+  if (sources.length < 2) return notify('warning', 'Carga al menos dos bases o un documento con dos o más hojas para combinarlas.');
+  const r = await mergeDialog(sources, id => dataStore.getMergeSource(id));
   if (!r) return notify('info', 'Combinación cancelada. No se modificó ninguna base.');
   dataStore.load({ fileName: r.title, size: 0, delimiter: 'varios', encoding: '—', hasHeader: true, importedAt: new Date().toISOString(), report: r.report }, createColumns(r.names), createRows(r.rows));
-  rec({ type: 'merge', params: { bases: bases.map(b => b.name) }, dataset: 'work', affected: r.rows.length });
-  notify('success', `Se creó una base nueva con ${r.rows.length.toLocaleString()} registros y ${r.names.length} columnas. Las bases originales siguen cargadas.`);
+  rec({ type: 'merge', params: { sources: sources.filter(source => r.sources.includes(source.id)).map(source => source.name) }, dataset: 'work', affected: r.rows.length });
+  notify('success', `Se creó una base nueva con ${r.rows.length.toLocaleString()} registros y ${r.names.length} columnas. Las bases y hojas originales siguen cargadas.`);
 }
 
 async function startImport(file) {
@@ -408,6 +408,7 @@ const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table':
 OP_NAMES.shuffle = 'Aleatorización de registros';
 OP_NAMES['filter-exclude-values'] = 'Filtro por valores excluidos';
 OP_NAMES['remove-phone-prefix'] = 'Limpieza de prefijo celular';
+OP_NAMES['concatenate-columns'] = 'Concatenación de columnas';
 function renderHistory() {
   $('undo-btn').disabled = !operationManager.canUndo(dataStore.getCurrentBaseId());
 }
@@ -417,7 +418,7 @@ $('history-btn').onclick = async () => {
   const body = el('ol', 'history-entries');
   if (!ops.length) body.append(el('li', null, 'Aún no hay operaciones en esta sesión.'));
   else body.append(...ops.map(o => el('li', null,
-    `${o.at.toLocaleTimeString()} · ${o.base ? o.base + ' · ' : ''}${OP_NAMES[o.type] || o.type} · ${o.affected.toLocaleString()} ${o.type === 'delete-columns' || o.type === 'columns-view' ? 'columna(s)' : 'registros'}${o.destructive ? ' · destructiva' : ''}${o.undone ? ' · deshecha' : ''}`)));
+    `${o.at.toLocaleTimeString()} · ${o.base ? o.base + ' · ' : ''}${OP_NAMES[o.type] || o.type} · ${o.affected.toLocaleString()} ${o.type === 'delete-columns' || o.type === 'columns-view' || o.type === 'concatenate-columns' ? 'columna(s)' : 'registros'}${o.destructive ? ' · destructiva' : ''}${o.undone ? ' · deshecha' : ''}`)));
   await openModal({ title: 'Historial de operaciones', body,
     actions: [{ label: 'Cerrar', value: false }] });
 };
@@ -436,4 +437,18 @@ $('cols-btn').onclick = async () => {
   dataStore.deleteColumns(new Set(p.remove.map(c => c.index)));
   rec({ type: 'delete-columns', params: { columns: names }, dataset: t.id, affected: p.remove.length, destructive: true });
   notify('success', `${p.remove.length} columna(s) eliminada(s). Quedan ${t.columns.length - p.remove.length}.`);
+};
+$('concat-columns-btn').onclick = async () => {
+  const t = dataStore.getWorkTable(), p = await concatenateColumnsDialog(t);
+  if (!p) return;
+  if (p.columns.length < 2) return notify('warning', 'Selecciona al menos dos columnas para unirlas.');
+  const selectedColumns = p.columns.map(index => t.columns[index]);
+  const removedNames = selectedColumns.slice(1).map(column => column.name).join(', ');
+  const ok = await openModal({ title: 'Confirmar concatenación de columnas', actions: [{ label: 'Cancelar', value: false }, { label: 'Concatenar', value: true, primary: true }],
+    body: el('p', null, `Los valores de ${selectedColumns.map(column => `"${column.name}"`).join(', ')} se concatenarán en "${selectedColumns[0].name}". Las columnas ${removedNames} se eliminarán de los datos de trabajo; puedes volver a los datos importados con "Restaurar datos originales".`) });
+  if (!ok) return notify('info', 'Concatenación cancelada. No se modificó ningún dato.');
+  operationManager.lockUndo(dataStore.getCurrentBaseId());
+  dataStore.concatenateColumns(new Set(p.columns), p.separator);
+  rec({ type: 'concatenate-columns', params: { columns: selectedColumns.map(column => column.name), separator: p.separator }, dataset: t.id, affected: p.columns.length, destructive: true });
+  notify('success', `Se concatenaron ${p.columns.length} columnas en "${selectedColumns[0].name}".`);
 };

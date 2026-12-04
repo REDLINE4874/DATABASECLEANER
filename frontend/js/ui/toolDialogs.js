@@ -266,3 +266,39 @@ export async function columnsDialog(table) {
   if (!ok) return null;
   return { remove: table.columns.filter(c => !keep.has(c.index)) };
 }
+
+export async function concatenateColumnsDialog(table) {
+  const body = el('div'), list = el('div', 'col-checks duplicate-column-list');
+  const separator = el('input');
+  separator.type = 'text'; separator.value = ' '; separator.setAttribute('aria-label', 'Separador entre valores');
+  const separatorLabel = el('label', 'column-picker-search-label', 'Separador entre valores'); separatorLabel.append(separator);
+  const separatorInfo = el('p', 'hint');
+  const updateSeparatorInfo = () => {
+    separatorInfo.textContent = `Separador actual: ${separator.value === '' ? 'ninguno' : separator.value === ' ' ? 'un espacio' : JSON.stringify(separator.value)}.`;
+  };
+  separator.oninput = updateSeparatorInfo;
+  const info = el('p', 'hint');
+  const selected = new Set();
+  table.columns.forEach(column => {
+    const [label, input] = check(column.name, false);
+    input.onchange = () => {
+      input.checked ? selected.add(column.index) : selected.delete(column.index);
+      updateInfo();
+    };
+    list.append(label);
+  });
+  const updateInfo = () => {
+    const names = table.columns.filter(column => selected.has(column.index)).map(column => column.name);
+    info.textContent = names.length
+      ? `${names.length} columnas seleccionadas. El resultado conservará "${names[0]}" y las demás seleccionadas se eliminarán.`
+      : 'Selecciona al menos dos columnas para unirlas.';
+  };
+  const hint = el('p', 'hint', 'Se concatenan de izquierda a derecha. Las celdas vacías y los espacios al inicio o al final de cada valor se omiten. El separador inicial es un espacio; déjalo vacío para concatenar sin separador.');
+  updateSeparatorInfo();
+  body.append(hint, separatorLabel, separatorInfo, info, list);
+  updateInfo();
+  const ok = await openModal({ title: 'Concatenar columnas', body,
+    actions: [{ label: 'Cancelar', value: false }, { label: 'Concatenar', value: true, primary: true }] });
+  if (!ok) return null;
+  return { columns: table.columns.filter(column => selected.has(column.index)).map(column => column.index), separator: separator.value };
+}

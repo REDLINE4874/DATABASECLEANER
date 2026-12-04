@@ -20,6 +20,20 @@ export const dataStore = {
   get hasData() { return !!state; },
   getBases: () => bases.map(b => ({ id: b.id, name: b.meta.fileName, rows: b.work.rows.length, columns: b.work.columns.length, current: b === state })),
   getBaseFile(id) { const b = bases.find(x => x.id === id); return { name: b.meta.fileName, columns: b.work.columns, rows: b.work.rows.map(r => r.v) }; },
+  getMergeSources: () => bases.flatMap(b => [
+    { id: b.id, name: b.meta.sheetNames?.length > 1 ? `${b.meta.fileName} · ${b.meta.sheetNames[0] || b.work.name}` : b.meta.fileName, rows: b.work.rows.length, columns: b.work.columns.length },
+    ...b.tables.filter(t => t.kind === 'sheet').map(t => ({
+      id: t.id, name: `${b.meta.fileName} · ${t.name}`, rows: t.rows.length, columns: t.columns.length,
+    })),
+  ]),
+  getMergeSource(id) {
+    for (const b of bases) {
+      if (b.id === id) return { name: b.meta.sheetNames?.length > 1 ? `${b.meta.fileName} · ${b.meta.sheetNames[0] || b.work.name}` : b.meta.fileName, columns: b.work.columns, rows: b.work.rows.map(r => r.v) };
+      const sheet = b.tables.find(t => t.id === id && t.kind === 'sheet');
+      if (sheet) return { name: `${b.meta.fileName} · ${sheet.name}`, columns: sheet.columns, rows: sheet.rows.map(r => r.v) };
+    }
+    throw new Error(`No se encontró el origen seleccionado: ${id}`);
+  },
   getCurrentBaseId: () => state?.id,
   switchBase(id) { const b = bases.find(x => x.id === id); if (b) { state = b; emit(); } },
   closeBase(id) {
@@ -76,6 +90,26 @@ export const dataStore = {
     const rows = state.work.rows.map(r => ({ id: r.id, v: keep.map(c => r.v[c.index]) }));
     state.work = { ...state.work, columns: [...map.values()], rows,
       view: state.work.view ? state.work.view.filter(c => !idxs.has(c.index)).map(c => map.get(c.index)) : null };
+    touch(state);
+  },
+  /** Une las columnas seleccionadas en la primera, sin modificar los datos originales. */
+  concatenateColumns(idxs, separator = ' ') {
+    if (typeof separator !== 'string') throw new TypeError('El separador debe ser texto.');
+    const selected = state.work.columns.filter(c => idxs.has(c.index));
+    if (selected.length < 2 || selected.length !== idxs.size) throw new RangeError('Selecciona al menos dos columnas válidas.');
+    const firstIndex = selected[0].index;
+    const keep = state.work.columns.filter(c => !idxs.has(c.index) || c.index === firstIndex);
+    const indexes = new Map(keep.map((c, i) => [c.index, i]));
+    const columns = keep.map((c, index) => ({ index, name: c.name }));
+    const mergedColumn = columns[indexes.get(firstIndex)];
+    const rows = state.work.rows.map(row => {
+      const mergedValue = selected.map(c => String(row.v[c.index] ?? '').trim()).filter(Boolean).join(separator);
+      return { id: row.id, v: keep.map(c => c.index === firstIndex ? mergedValue : row.v[c.index]) };
+    });
+    const view = state.work.view
+      ? [...new Set(state.work.view.map(c => idxs.has(c.index) ? mergedColumn : columns[indexes.get(c.index)]))]
+      : null;
+    state.work = { ...state.work, columns, rows, view };
     touch(state);
   },
   restoreOriginal() {

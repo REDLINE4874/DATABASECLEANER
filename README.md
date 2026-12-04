@@ -8,9 +8,10 @@ Aplicación de escritorio para importar, depurar y exportar archivos CSV y Excel
 - Filtra por valores de columna. Las casillas marcadas se excluyen del resultado, que se abre en una pestaña nueva sin modificar los datos de trabajo.
 - Pega varios valores para marcar coincidencias separadas por saltos de línea o tabulaciones. La búsqueda ignora mayúsculas y minúsculas. La sugerencia **Calificaciones** incluye `094`, `095`, `112`, `114`, `117`, `118`, `150`, `151`, `154`, `159`, `161`, `162`, `197`, `237`, `238` y `239`.
 - Quita los dos primeros dígitos de los valores de una columna celular que tengan más de 10 dígitos. La operación se puede deshacer.
+- Concatena dos o más columnas en una sola, en su orden original y con separador configurable (espacio por defecto). Conserva el nombre de la primera columna seleccionada, omite celdas vacías y mantiene intactos los datos originales.
 - Busca duplicados y permite resaltarlos, crear una tabla o eliminar excedentes.
 - Conserva columnas marcadas y elimina las desmarcadas. También permite pegar nombres de columnas para seleccionar coincidencias sin distinguir mayúsculas y minúsculas. **Columnas de contacto** sugiere `phone_number`, `address1`, `address2`, `address3`, `province`, `nombre`, `celular` y `Telefono`.
-- Combina bases, aleatoriza registros, deshace operaciones, restaura datos originales y consulta el historial desde el sidebar.
+- Combina bases o distintas hojas de Excel apilando registros por nombre de columna; aleatoriza registros, deshace operaciones, restaura datos originales y consulta el historial desde el sidebar.
 - Exporta CSV o Excel. Permite elegir columnas manualmente o mediante nombres pegados, usar la sugerencia **Columnas de contacto**, definir formato y nombre del archivo.
 - Usa tema oscuro y un sidebar que se puede contraer o expandir. La tabla ocupa el espacio principal de trabajo.
 

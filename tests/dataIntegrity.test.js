@@ -49,3 +49,30 @@ test('varias bases a la vez: cambiar de base y deshacer en la base correcta', ()
   assert.equal(dataStore.getBases().length >= 2, true);
   dataStore.closeBase(idA); assert.notEqual(dataStore.getCurrentBaseId(), idA);
 });
+
+test('unir columnas conserva la primera, concatena valores no vacíos y deja el original intacto', () => {
+  dataStore.load({ fileName: 'concat.csv' }, createColumns(['nombre', 'medio', 'apellido', 'id']), createRows([
+    [' Ana ', '', 'Pérez ', '1'],
+    ['Luis', 'Miguel', 'García', '2'],
+    ['', '', 'López', '3'],
+  ]));
+  const table = dataStore.getWorkTable();
+  dataStore.setView(table.id, [table.columns[2], table.columns[0], table.columns[3]]);
+
+  dataStore.concatenateColumns(new Set([0, 1, 2]));
+
+  const result = dataStore.getWorkTable();
+  assert.deepEqual(result.columns.map(column => [column.index, column.name]), [[0, 'nombre'], [1, 'id']]);
+  assert.deepEqual(result.rows.map(row => row.v), [['Ana Pérez', '1'], ['Luis Miguel García', '2'], ['López', '3']]);
+  assert.deepEqual(result.view.map(column => [column.index, column.name]), [[0, 'nombre'], [1, 'id']]);
+  assert.deepEqual(dataStore.getOriginal().columns.map(column => column.name), ['nombre', 'medio', 'apellido', 'id']);
+  assert.deepEqual(dataStore.getOriginal().rows[0].v, [' Ana ', '', 'Pérez ', '1']);
+});
+
+test('unir columnas permite separador vacío y rechaza selecciones inválidas', () => {
+  dataStore.load({ fileName: 'concat.csv' }, createColumns(['a', 'b', 'c']), createRows([['x', 'y', 'z']]));
+  assert.throws(() => dataStore.concatenateColumns(new Set([1])), RangeError);
+  assert.throws(() => dataStore.concatenateColumns(new Set([0, 3])), RangeError);
+  dataStore.concatenateColumns(new Set([0, 2]), '');
+  assert.deepEqual(dataStore.getWorkTable().rows[0].v, ['xz', 'y']);
+});

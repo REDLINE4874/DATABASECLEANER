@@ -24,12 +24,25 @@ test('exportar solo columnas elegidas, en el orden indicado', () => {
 });
 
 import { compareHeaders } from '../frontend/js/services/mergeService.js';
+import { dataStore } from '../frontend/js/core/dataStore.js';
 test('compara encabezados: indica coincidencia total o columnas faltantes', () => {
   const a = f('a', ['Id', 'Nombre'], []), b = f('b', ['id', 'NOMBRE'], []), c = f('c', ['id', 'Edad'], []);
   assert.equal(compareHeaders([a, b]).allMatch, true);
   const r = compareHeaders([a, b, c]);
   assert.equal(r.allMatch, false); assert.deepEqual(r.names, ['Id', 'Nombre', 'Edad']);
   assert.deepEqual(r.presence, [[true, true, true], [true, true, false], [false, false, true]]);
+});
+test('ofrece las hojas de un libro como orígenes independientes para combinar', () => {
+  dataStore.load({ fileName: 'libro.xlsx', sheetNames: ['Clientes', 'Pedidos'] },
+    createColumns(['id', 'nombre']), createRows([['1', 'Ana']]), [
+      { name: 'Pedidos', columns: createColumns(['id', 'total']), rows: createRows([['P1', '25']]) },
+    ]);
+
+  const sources = dataStore.getMergeSources();
+  assert.deepEqual(sources.map(source => source.name), ['libro.xlsx · Clientes', 'libro.xlsx · Pedidos']);
+  const merged = mergeDatasets(sources.map(source => ({ ...dataStore.getMergeSource(source.id), id: source.id })), { addSource: false });
+  assert.deepEqual(merged.names, ['id', 'nombre', 'total']);
+  assert.deepEqual(merged.rows, [['1', 'Ana', ''], ['P1', '', '25']]);
 });
 test('permite orientar manualmente encabezados con nombres diferentes', () => {
   const a = f('a', ['NOMBRE', 'CEL'], [['Ana', '555']]);
