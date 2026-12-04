@@ -64,6 +64,19 @@ Para compilar en modo debug sin crear instaladores:
 npx tauri build --debug --no-bundle
 ```
 
+## Publicar instaladores automáticamente en GitHub
+
+El workflow `.github/workflows/release.yml` compila los instaladores de Windows y los publica como assets de una GitHub Release al subir una etiqueta que comience con `v`. La versión de la etiqueta debe coincidir con `version` en `src-tauri/tauri.conf.json`.
+
+Para publicar la versión actual (`0.1.0`), primero sube los cambios al repositorio y luego ejecuta:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Cuando termine la ejecución en la pestaña **Actions**, la release publicada y sus instaladores estarán en **Releases**. Para una versión posterior, actualiza primero `version` en `src-tauri/tauri.conf.json` y crea una etiqueta nueva, por ejemplo `v0.1.1`. El workflow necesita permiso `contents: write`; si GitHub lo bloquea, revisa **Settings → Actions → General → Workflow permissions** y permite escritura.
+
 ## Iconos
 
 El icono fuente es `frontend/assets/icons/ICONO-DB.svg`. Los formatos de escritorio generados para Tauri están en `src-tauri/icons/` y se referencian desde `src-tauri/tauri.conf.json`. Para regenerarlos:
