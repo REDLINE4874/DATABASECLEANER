@@ -9,7 +9,8 @@ import { findDuplicates, rowsToRemove } from './services/duplicateService.js';
 import { columnsDialog, concatenateColumnsDialog } from './ui/toolDialogs.js';
 import { mergeDialog } from './ui/mergeDialog.js';
 import { renderTabs } from './ui/tabManager.js';
-import { toCsv, toXlsx, saveFile } from './services/csvExportService.js';
+import { toCsv, toXlsx, toXlsxSheets, saveFile } from './services/csvExportService.js';
+import { visibleColumns } from './services/columnService.js';
 import { valueFilterDialog, duplicateDialog, exportDialog, phonePrefixDialog, stripFirstTwoDigits } from './ui/toolDialogs.js';
 import { notify } from './ui/notificationManager.js';
 import './ui/customControls.js';
@@ -17,25 +18,28 @@ import './ui/customControls.js';
 const $ = id => document.getElementById(id);
 const rec = op => operationManager.record({ baseId: dataStore.getCurrentBaseId(), base: dataStore.getMeta()?.fileName, ...op });
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const operationTooltip = el('div', 'operation-tooltip');
-operationTooltip.id = 'operation-tooltip'; operationTooltip.setAttribute('role', 'tooltip'); operationTooltip.hidden = true;
-document.body.append(operationTooltip);
-const hideOperationTooltip = button => { button.removeAttribute('aria-describedby'); operationTooltip.hidden = true; };
-document.querySelectorAll('.operation-btn').forEach(button => {
-  const show = () => {
-    operationTooltip.textContent = button.querySelector('span')?.textContent.trim() || button.getAttribute('aria-label') || '';
-    operationTooltip.hidden = false;
-    button.setAttribute('aria-describedby', operationTooltip.id);
-    const rect = button.getBoundingClientRect(), width = operationTooltip.offsetWidth, height = operationTooltip.offsetHeight;
-    const left = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), innerWidth - width - 8);
-    const top = rect.bottom + height + 8 <= innerHeight ? rect.bottom + 6 : Math.max(8, rect.top - height - 6);
-    operationTooltip.style.left = `${left}px`; operationTooltip.style.top = `${top}px`;
-  };
-  button.addEventListener('pointerenter', show);
-  button.addEventListener('pointerleave', () => { if (document.activeElement !== button) hideOperationTooltip(button); });
-  button.addEventListener('focus', show);
-  button.addEventListener('blur', () => { if (!button.matches(':hover')) hideOperationTooltip(button); });
-});
+const safeFileBase = value => {
+  let name = String(value ?? '').replace(/\.(csv|xlsx)$/i, '').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/[. ]+$/g, '');
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) name = `_${name}`;
+  return name;
+};
+const availableFileName = async (directory, fileName) => {
+  const dot = fileName.lastIndexOf('.');
+  const base = dot < 0 ? fileName : fileName.slice(0, dot);
+  const extension = dot < 0 ? '' : fileName.slice(dot);
+  let candidate = fileName, suffix = 2;
+  while (true) {
+    try {
+      await directory.getFileHandle(candidate);
+      candidate = `${base} (${suffix++})${extension}`;
+    } catch (error) {
+      if (error.name === 'NotFoundError') return candidate;
+      if (error.name === 'TypeMismatchError') {
+        candidate = `${base} (${suffix++})${extension}`;
+      } else throw error;
+    }
+  }
+};
 const DELIMS = [['', 'Detectar automáticamente'], [',', 'Coma ( , )'], [';', 'Punto y coma ( ; )'], ['\t', 'Tabulador'], ['|', 'Barra vertical ( | )']];
 const delimName = d => (DELIMS.find(x => x[0] === d) || [d, d === 'varios' ? 'varios archivos' : `"${d}"`])[1].replace('Detectar automáticamente', 'automático');
 const tableView = new TableView($('table-root'));
@@ -46,22 +50,8 @@ const updateDuplicateStat = () => {
   if (counter) counter.textContent = duplicateCount.toLocaleString();
 };
 
-// ---- Tema (única preferencia en localStorage) ----
+// ---- Tema ----
 document.documentElement.dataset.theme = 'dark';
-const sidebar = $('toolbar'), sidebarToggle = $('sidebar-toggle');
-let sidebarExpanded = false;
-try { sidebarExpanded = localStorage.getItem('dc-sidebar-expanded') === 'true'; } catch { /* almacenamiento no disponible */ }
-function setSidebarExpanded(expanded) {
-  sidebarExpanded = expanded;
-  sidebar.classList.toggle('sidebar-expanded', expanded);
-  sidebarToggle.setAttribute('aria-expanded', String(expanded));
-  sidebarToggle.setAttribute('aria-label', expanded ? 'Contraer barra lateral' : 'Expandir barra lateral');
-  sidebarToggle.title = expanded ? 'Contraer barra lateral' : 'Expandir barra lateral';
-  sidebarToggle.querySelector('.sidebar-toggle-label').textContent = expanded ? 'Contraer' : 'Expandir';
-  try { localStorage.setItem('dc-sidebar-expanded', String(expanded)); } catch { /* almacenamiento no disponible */ }
-}
-setSidebarExpanded(sidebarExpanded);
-sidebarToggle.addEventListener('click', () => setSidebarExpanded(!sidebarExpanded));
 $('empty-import-btn')?.addEventListener('click', () => $('load-base-btn')?.click());
 $('empty-guide-btn')?.addEventListener('click', () => notify('info', 'Flujo recomendado: importar CSV → revisar delimitadores y filas → limpiar duplicados y columnas → exportar el resultado.'));
 
@@ -95,7 +85,7 @@ dataStore.subscribe(() => {
   if (!dataStore.hasData) {
     $('file-label').hidden = true;
     duplicateCount = 0; duplicateBaseId = null; updateDuplicateStat();
-    ['stats', 'import-report', 'toolbar', 'tabs', 'export-btn'].forEach(id => { $(id).hidden = true; });
+    ['stats', 'toolbar', 'tabs', 'export-btn'].forEach(id => { $(id).hidden = true; });
     tableView.setTable(null); return;
   }
   const baseId = dataStore.getCurrentBaseId();
@@ -110,29 +100,12 @@ dataStore.subscribe(() => {
   $('stats').hidden = false;
   renderQualitySummary();
   $('export-btn').hidden = false;
-  renderReport(meta.report);
   const tabs = dataStore.getTables(), active = dataStore.getActive();
   $('tabs').hidden = tabs.length < 2; $('toolbar').hidden = false;
   renderTabs($('tabs'), tabs, active.id, { onSelect: id => dataStore.setActive(id), onClose: id => dataStore.closeTable(id) });
   tableView.highlight = null;
   tableView.setTable(active);
 });
-
-function renderReport(r) {
-  const lines = [...(r.notes || [])];
-  if (r.removedEmptyRows) lines.push(`${r.removedEmptyRows.toLocaleString()} fila(s) completamente vacías se eliminaron automáticamente.`);
-  if (r.removedEmptyColumns) lines.push(`${r.removedEmptyColumns.toLocaleString()} columna(s) completamente vacías se eliminaron automáticamente.`);
-  if (r.inconsistentRows) lines.push(`${r.inconsistentRows} fila(s) con distinto número de columnas: se completaron con celdas vacías.`);
-  if (r.extraColumns) lines.push(`${r.extraColumns} columna(s) adicional(es) sin encabezado: se nombraron "Columna N".`);
-  r.renamedHeaders.forEach(h => lines.push(`Encabezado ${h.index + 1}: "${h.from}" → "${h.to}".`));
-  r.parseErrors.forEach(e => lines.push(`Fila ${e.row ?? '?'}: ${e.message}`));
-  const box = $('import-report');
-  box.hidden = !lines.length;
-  if (!lines.length) return;
-  const ul = el('ul'); lines.forEach(l => ul.append(el('li', null, l)));
-  box.replaceChildren(el('summary', null, `Informe de importación · ${lines.length} observación(es)`),
-    el('p', 'report-note', 'Los valores de las celdas no se modificaron.'), ul);
-}
 
 // ---- Importación ----
 function renderBases() {
@@ -160,7 +133,7 @@ async function startMerge() {
 
 async function startImport(file) {
   const isExcel = /\.(xlsx|xls)$/i.test(file.name);
-  const opts = { delimiter: '', hasHeader: false, encoding: 'UTF-8' };
+  const opts = { delimiter: '', hasHeader: true, encoding: 'UTF-8' };
   const body = el('div'), controls = el('div', 'form-row'), info = el('p', 'hint'), box = el('div', 'preview-box');
   const field = (label, input) => { const l = el('label'); l.append(label + ' ', input); return l; };
   const dSel = el('select'); DELIMS.forEach(([v, t]) => dSel.append(new Option(t, v)));
@@ -214,7 +187,7 @@ async function startImport(file) {
     setImportPanel(false);
     rec({ type: 'import', params: { file: file.name, ...opts }, dataset: 'work', affected: ds.rows.length });
     const warn = ds.report.inconsistentRows || ds.report.renamedHeaders.length || ds.report.parseErrors.length;
-    notify(warn ? 'warning' : 'success', `${ds.rows.length.toLocaleString()} registros importados${warn ? '. Revisa el informe de importación.' : '.'}`);
+    notify(warn ? 'warning' : 'success', `${ds.rows.length.toLocaleString()} registros importados${warn ? ' con observaciones.' : '.'}`);
   } catch (e) { releaseParsedFile(file); notify('error', `La importación falló: ${e.message || e}`); }
 }
 
@@ -359,12 +332,96 @@ $('dup-btn').onclick = async () => {
 $('export-btn').onclick = async () => {
   const p = await exportDialog(dataStore.getTables(), dataStore.getActive().id, dataStore.getOriginal(), dataStore.getMeta().fileName);
   if (!p) return;
+  if (p.scope !== 'single') {
+    if (!p.fileName) return notify('warning', 'Escribe un nombre para los archivos.');
+    const baseName = safeFileBase(p.fileName);
+    if (!baseName) return notify('warning', 'Escribe un nombre válido para los archivos.');
+    const tables = dataStore.getTables();
+    const sheets = [dataStore.getWorkTable(), ...tables.filter(table => table.kind === 'sheet')]
+      .filter(Boolean)
+      .map(table => ({ table, columns: visibleColumns(table), rows: table.rows }));
+    if (sheets.some(sheet => !sheet.columns.length)) {
+      return notify('warning', 'Cada hoja debe tener al menos una columna visible para exportarla.');
+    }
+    const totalRows = sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0);
+    let savedCount = 0;
+    try {
+      if (p.scope === 'workbook') {
+        const filename = `${baseName}.xlsx`;
+        let fileHandle = null;
+        if (window.showSaveFilePicker) {
+          try {
+            fileHandle = await window.showSaveFilePicker({
+              suggestedName: filename,
+              types: [{ description: 'Libro de Excel', accept: {
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+              } }],
+            });
+          } catch (error) {
+            if (error.name === 'AbortError') return;
+            if (error.name !== 'NotAllowedError') throw error;
+            notify('info', 'El navegador usará su descarga habitual y la ubicación configurada.');
+          }
+        } else notify('info', 'El navegador guardará el archivo con su descarga habitual y su configuración de ubicación.');
+        const blob = await toXlsxSheets(sheets.map(sheet => ({
+          name: sheet.table.name, columns: sheet.columns, rows: sheet.rows,
+        })), { header: p.header });
+        await saveFile(blob, filename, fileHandle);
+        rec({
+          type: 'export',
+          params: { scope: p.scope, sheets: sheets.map(sheet => sheet.table.name), fileName: filename, format: 'xlsx' },
+          dataset: 'workbook',
+          affected: totalRows,
+        });
+        return notify('success', `Se exportaron ${sheets.length} hojas y ${totalRows.toLocaleString()} registros en "${filename}".`);
+      }
+
+      let directory = null;
+      if (window.showDirectoryPicker) {
+        try {
+          directory = await window.showDirectoryPicker({ mode: 'readwrite' });
+        } catch (error) {
+          if (error.name === 'AbortError') return;
+          if (error.name !== 'NotAllowedError') throw error;
+          notify('info', 'No se pudo elegir una carpeta; el navegador usará descargas múltiples.');
+        }
+      }
+      if (!directory) notify('info', 'Se descargará un archivo por hoja; permite las descargas múltiples si el navegador lo solicita.');
+      const extension = p.format === 'xlsx' ? 'xlsx' : 'csv';
+      const usedNames = new Set();
+      for (const [index, sheet] of sheets.entries()) {
+        const stem = safeFileBase(`${baseName}_${sheet.table.name}`) || `hoja_${index + 1}`;
+        let uniqueStem = stem, suffix = 2;
+        while (usedNames.has(uniqueStem.toLocaleLowerCase())) uniqueStem = `${stem}_${suffix++}`;
+        usedNames.add(uniqueStem.toLocaleLowerCase());
+        let filename = `${uniqueStem}.${extension}`;
+        let fileHandle = null;
+        if (directory) {
+          filename = await availableFileName(directory, filename);
+          fileHandle = await directory.getFileHandle(filename, { create: true });
+        }
+        const blob = p.format === 'xlsx'
+          ? await toXlsx(sheet.columns, sheet.rows, { header: p.header, sheetName: sheet.table.name })
+          : new Blob([toCsv(sheet.columns, sheet.rows, p)], { type: 'text/csv;charset=utf-8' });
+        await saveFile(blob, filename, fileHandle);
+        savedCount++;
+        rec({
+          type: 'export',
+          params: { scope: p.scope, table: sheet.table.name, fileName: filename, format: p.format, delimiter: p.delimiter },
+          dataset: sheet.table.id,
+          affected: sheet.rows.length,
+        });
+      }
+      return notify('success', `Se exportaron ${savedCount} archivos, uno por hoja, con ${totalRows.toLocaleString()} registros en total.`);
+    } catch (error) {
+      return notify('error', `No se pudo completar la exportación (${error.message || error}).${savedCount ? ' Algunos archivos ya pueden haberse guardado.' : ''}`);
+    }
+  }
   if (!p.columns.length) return notify('warning', 'Selecciona al menos una columna para exportar.');
   if (!p.fileName) return notify('warning', 'Escribe un nombre para el archivo.');
   const t = p.source === 'original' ? { name: 'original', ...dataStore.getOriginal() } : dataStore.getTables().find(x => x.id === p.source);
   const ext = p.format === 'xlsx' ? 'xlsx' : 'csv';
-  let safeName = p.fileName.replace(/\.(csv|xlsx)$/i, '').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/[. ]+$/g, '');
-  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(safeName)) safeName = `_${safeName}`;
+  const safeName = safeFileBase(p.fileName);
   if (!safeName) return notify('warning', 'Escribe un nombre válido para el archivo.');
   const filename = `${safeName}.${ext}`;
   let fileHandle = null;

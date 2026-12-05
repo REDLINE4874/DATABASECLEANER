@@ -35,6 +35,27 @@ export class TableView {
     this.root = root; this.pageSize = 50; this.page = 0; this.sort = null; this.table = null; this.order = []; this.highlight = null;
     this.scroll = el('div', 'table-scroll'); this.scroll.tabIndex = 0;
     this.scroll.setAttribute('role', 'region'); this.scroll.setAttribute('aria-label', 'Tabla de datos');
+    this.scroll.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown ArrowLeft ArrowRight');
+    this.scroll.addEventListener('keydown', event => {
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]'))) return;
+      event.preventDefault();
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        const rowHeight = this.scroll.querySelector('tbody tr')?.getBoundingClientRect().height || 32;
+        this.scroll.scrollTop += event.key === 'ArrowDown' ? rowHeight : -rowHeight;
+        return;
+      }
+      const scrollLeft = this.scroll.scrollLeft;
+      const boundsLeft = this.scroll.getBoundingClientRect().left;
+      const columns = [...this.scroll.querySelectorAll('thead th:not(.row-num)')];
+      const positions = columns.map(column => column.getBoundingClientRect().left - boundsLeft + scrollLeft);
+      const forward = event.key === 'ArrowRight';
+      const target = forward
+        ? positions.find(position => position > scrollLeft + 1)
+        : positions.filter(position => position < scrollLeft - 1).pop();
+      this.scroll.scrollLeft = target ?? (forward ? scrollLeft + 40 : 0);
+    });
     this.pager = el('div', 'pager');
     this.info = el('span', 'pager-info');
     const mk = (label, fn) => { const b = el('button', 'btn btn-sm', label); b.type = 'button'; b.onclick = fn; return b; };

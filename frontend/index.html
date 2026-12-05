@@ -4,9 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DataCleaner</title>
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <link rel="icon" href="assets/icons/ICONO-DB.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icons/ICONO-DB.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:FILL@1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/table.css">
   <link rel="stylesheet" href="css/components.css">
@@ -16,7 +19,7 @@
     <p id="file-label" class="nav-file-label" hidden></p>
     <div class="header-actions">
       <button id="load-base-btn" class="load-base-btn" type="button" aria-expanded="false" aria-controls="import-area">
-        <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg>
+        <span class="material-symbols-rounded" aria-hidden="true">upload</span>
         <span>Cargar base</span>
       </button>
       <button id="export-btn" class="icon-btn export-icon" type="button" aria-label="Exportar a Excel" title="Exportar a Excel" hidden>
@@ -25,35 +28,34 @@
       </button>
     </div>
     <section id="stats" class="stats" aria-label="Estadísticas" hidden></section>
-    <aside id="toolbar" class="toolbar sidebar" aria-label="Herramientas de depuración" hidden>
-      <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="Expandir barra lateral" aria-expanded="false" title="Expandir barra lateral"><span aria-hidden="true">☰</span><span class="sidebar-toggle-label">Expandir</span></button>
+    <nav id="toolbar" class="toolbar action-toolbar" aria-label="Herramientas de limpieza" hidden>
       <div class="toolbar-groups">
 
         <section class="operation-group" aria-label="Filtrar y limpiar">
           <div class="operation-group-tools">
-            <button id="filter-btn" class="btn operation-btn" type="button" aria-label="Filtrar valores de una columna"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v5l-4 2v-7L4 5Z" /></svg><span>Filtrar valores</span></button>
-            <button id="phone-prefix-btn" class="btn operation-btn" type="button" aria-label="Quitar prefijo de números celulares"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" /><path d="M9 17h6M8 7h8" /></svg><span>Quitar prefijo</span></button>
-            <button id="dup-btn" class="btn operation-btn" type="button" aria-label="Buscar y gestionar duplicados"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg><span>Duplicados</span></button>
+            <button id="filter-btn" class="btn operation-btn" type="button" aria-label="Filtrar valores de una columna"><span class="material-symbols-rounded operation-icon" aria-hidden="true">filter_alt</span><span>Filtrar valores</span></button>
+            <button id="phone-prefix-btn" class="btn operation-btn" type="button" aria-label="Quitar prefijo de números celulares"><span class="material-symbols-rounded operation-icon" aria-hidden="true">smartphone</span><span>Quitar prefijo</span></button>
+            <button id="dup-btn" class="btn operation-btn" type="button" aria-label="Buscar y gestionar duplicados"><span class="material-symbols-rounded operation-icon" aria-hidden="true">content_copy</span><span>Duplicados</span></button>
             <div class="ribbon-duplicate-count" aria-label="Duplicados detectados" aria-live="polite"><strong id="duplicate-count">0</strong><span>duplicados</span></div>
           </div><span class="operation-group-label">Filtrar y limpiar</span>
         </section>
         <section class="operation-group" aria-label="Organizar datos">
           <div class="operation-group-tools">
-            <button id="merge-btn" class="btn operation-btn" type="button" aria-label="Combinar bases y hojas de Excel"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6v5H4zM14 14h6v5h-6zM10 7.5h4a2 2 0 0 1 2 2v4.5M14 16.5h-4a2 2 0 0 1-2-2V10" /></svg><span>Combinar bases</span></button>
-            <button id="cols-btn" class="btn operation-btn" type="button" aria-label="Elegir las columnas que se conservarán"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M15 4v16M3 10h18" /></svg><span>Columnas</span></button>
-            <button id="concat-columns-btn" class="btn operation-btn" type="button" aria-label="Concatenar varias columnas en una"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6v5H4zM14 5h6v5h-6zM4 14h16v5H4z" /><path d="M7 10v2m10-2v2" /></svg><span>Concatenar</span></button>
-            <button id="shuffle-btn" class="btn operation-btn" type="button" aria-label="Aleatorizar el orden de los registros"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h2c4 0 5 8 9 8h7M17 11l4 3-4 3M3 18h2c1.5 0 2.5-1 3.5-2.5M17 3l4 3-4 3" /></svg><span>Aleatorizar</span></button>
+            <button id="merge-btn" class="btn operation-btn" type="button" aria-label="Combinar bases y hojas de Excel"><span class="material-symbols-rounded operation-icon" aria-hidden="true">merge</span><span>Combinar bases</span></button>
+            <button id="cols-btn" class="btn operation-btn" type="button" aria-label="Elegir las columnas que se conservarán"><span class="material-symbols-rounded operation-icon" aria-hidden="true">view_column</span><span>Columnas</span></button>
+            <button id="concat-columns-btn" class="btn operation-btn" type="button" aria-label="Concatenar varias columnas en una"><span class="material-symbols-rounded operation-icon" aria-hidden="true">join_inner</span><span>Concatenar</span></button>
+            <button id="shuffle-btn" class="btn operation-btn" type="button" aria-label="Aleatorizar el orden de los registros"><span class="material-symbols-rounded operation-icon" aria-hidden="true">shuffle</span><span>Aleatorizar</span></button>
           </div><span class="operation-group-label">Organizar datos</span>
         </section>
         <section class="operation-group" aria-label="Historial">
           <div class="operation-group-tools">
-            <button id="history-btn" class="btn operation-btn" type="button" aria-label="Ver historial de operaciones"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14v17H5zM8 8h8M8 12h8M8 16h5" /><path d="M8 2v4M16 2v4" /></svg><span>Historial</span></button>
+            <button id="history-btn" class="btn operation-btn" type="button" aria-label="Ver historial de operaciones"><span class="material-symbols-rounded operation-icon" aria-hidden="true">history</span><span>Historial</span></button>
           </div><span class="operation-group-label">Historial</span>
         </section>
         <section class="operation-group" aria-label="Deshacer y restaurar">
           <div class="operation-group-tools">
-            <button id="undo-btn" class="btn operation-btn" type="button" aria-label="Deshacer la última eliminación" disabled><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M5 12h8a7 7 0 0 1 7 7" /></svg><span>Deshacer</span></button>
-            <button id="restore-btn" class="btn operation-btn" type="button" aria-label="Restaurar los datos originales"><svg class="operation-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M5 10a8 8 0 1 1 2 7" /></svg><span>Restaurar</span></button>
+            <button id="undo-btn" class="btn operation-btn" type="button" aria-label="Deshacer la última eliminación" disabled><span class="material-symbols-rounded operation-icon" aria-hidden="true">undo</span><span>Deshacer</span></button>
+            <button id="restore-btn" class="btn operation-btn" type="button" aria-label="Restaurar los datos originales"><span class="material-symbols-rounded operation-icon" aria-hidden="true">restart_alt</span><span>Restaurar</span></button>
           </div><span class="operation-group-label">Deshacer y restaurar</span>
         </section>
         <section class="operation-group ribbon-changes" aria-label="Cambios en los datos de trabajo">
@@ -71,7 +73,7 @@
         </section>
 
       </div>
-    </aside>
+    </nav>
   </header>
 
   <main>
@@ -112,21 +114,15 @@
     <section id="import-area" class="dropzone" aria-label="Importar archivos" hidden>
       <div class="dropzone-head">
         <div><span class="dropzone-eyebrow">Nueva carga</span><h2>Importar base de datos</h2></div>
-        <button id="close-import-btn" class="dropzone-close" type="button" aria-label="Cerrar ventana de carga" title="Cerrar">×</button>
+        <button id="close-import-btn" class="dropzone-close" type="button" aria-label="Cerrar ventana de carga" title="Cerrar"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
       </div>
       <p><strong>Arrastra uno o más archivos CSV o Excel aquí</strong> o elígelos. Cada archivo se carga como una base independiente y se procesa solo en tu navegador.</p>
       <button id="pick-btn" class="btn btn-primary" type="button">Cargar archivos</button>
       <input id="file-input" type="file" multiple accept=".csv,.tsv,.txt,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
     </section>
 
-
-
-    <div id="utility-details" class="utility-details">
-      <details id="import-report" class="report" hidden></details>
-    </div>
-
     <div id="bases-wrap" hidden>
-      <p class="hint">Bases cargadas (haz clic para trabajar con una; todas permanecen abiertas):</p>
+      <p class="hint">Bases cargadas</p>
       <div id="bases" class="tabs"></div>
     </div>
 

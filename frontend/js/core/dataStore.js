@@ -30,7 +30,7 @@ export const dataStore = {
     const hasHeader = meta.hasHeader !== false;
     const headerValues = hasHeader ? (meta.headerValues || columns.map(column => column.name)) : null;
     const work = {
-      ...createTable({ name: meta.sheetName || 'Datos de trabajo', columns, rows: rows.slice() }),
+      ...createTable({ name: meta.sheetName || meta.sheetNames?.[0] || 'Datos de trabajo', columns, rows: rows.slice() }),
       hasHeader, headerValues,
     };
     const tables = additionalTables.map(({ name, columns: sheetColumns, rows: sheetRows, hasHeader: sheetHasHeader, headerValues: sheetHeaderValues }) => {

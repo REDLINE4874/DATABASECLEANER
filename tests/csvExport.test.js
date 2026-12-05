@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { toCsv, toXlsx } from '../frontend/js/services/csvExportService.js';
+import { toCsv, toXlsx, toXlsxSheets } from '../frontend/js/services/csvExportService.js';
 import { createColumns, createRows } from '../frontend/js/core/dataModel.js';
 
 const mod = { exports: {} };
@@ -38,6 +38,38 @@ test('genera Excel con la biblioteca opcional y conserva el nombre de la hoja', 
     const blob = await toXlsx(createColumns(['id']), createRows([['001']]), { sheetName: 'Originales' });
     assert.equal(blob.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3]);
+  } finally {
+    if (previousXlsx === undefined) delete globalThis.XLSX;
+    else globalThis.XLSX = previousXlsx;
+  }
+});
+
+test('genera un libro Excel con todas las hojas y evita nombres repetidos', async () => {
+  const previousXlsx = globalThis.XLSX;
+  const workbook = { sheets: [] };
+  globalThis.XLSX = {
+    utils: {
+      book_new: () => workbook,
+      aoa_to_sheet: data => ({ data }),
+      book_append_sheet: (book, sheet, name) => book.sheets.push({ sheet, name }),
+    },
+    write: book => {
+      assert.deepEqual(book.sheets.map(({ name }) => name), ['Clientes', 'Pedidos', 'clientes (2)']);
+      assert.deepEqual(book.sheets.map(({ sheet }) => sheet.data), [
+        [['id'], ['001']],
+        [['producto'], ['café']],
+        [['nombre'], ['Ana']],
+      ]);
+      return new Uint8Array([4, 5, 6]);
+    },
+  };
+  try {
+    const blob = await toXlsxSheets([
+      { name: 'Clientes', columns: createColumns(['id']), rows: createRows([['001']]) },
+      { name: 'Pedidos', columns: createColumns(['producto']), rows: createRows([['café']]) },
+      { name: 'clientes', columns: createColumns(['nombre']), rows: createRows([['Ana']]) },
+    ]);
+    assert.equal(blob.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   } finally {
     if (previousXlsx === undefined) delete globalThis.XLSX;
     else globalThis.XLSX = previousXlsx;

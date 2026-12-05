@@ -137,18 +137,28 @@ export async function duplicateDialog(columns) {
 }
 
 export async function exportDialog(tables, activeId, original, sourceFileName = 'datos') {
+  const hasMultipleSheets = tables.some(table => table.kind === 'sheet');
   const body = el('div', 'modal-form');
   const src = sel([...tables.map(t => [t.id, `${t.name} · ${t.rows.length.toLocaleString()} registros`]), ['original', 'Datos originales (sin cambios)']]);
   src.value = activeId;
+  const scope = sel([
+    ['workbook', 'Todas en un libro Excel'],
+    ['separate', 'Un archivo por hoja'],
+    ['single', 'Exportar una sola tabla'],
+  ]);
   const dl = sel([[',', 'Coma ( , )'], [';', 'Punto y coma ( ; )'], ['\t', 'Tabulador'], ['|', 'Barra vertical ( | )']]);
-  const format = sel([['csv', 'CSV (.csv)'], ['xlsx', 'Excel (.xlsx)']]);
+  const format = sel([['xlsx', 'Excel (.xlsx)'], ['csv', 'CSV (.csv)']]);
   const fileName = el('input'); fileName.type = 'text'; fileName.autocomplete = 'off'; fileName.setAttribute('aria-label', 'Nombre del archivo');
   const extension = el('span', 'file-extension', '.csv');
-  const fileNameLabel = el('label', 'export-file-name'); fileNameLabel.append('Nombre del archivo ', fileName, extension);
+  const fileNameCaption = document.createTextNode('Nombre del archivo ');
+  const fileNameLabel = el('label', 'export-file-name'); fileNameLabel.append(fileNameCaption, fileName, extension);
   const [l1, hd] = check('Incluir fila de encabezados', true), [l2, bom] = check('Compatibilidad con Excel (UTF-8 con BOM)', true);
   const exportSettings = el('div', 'export-settings'), exportChecks = el('div', 'export-check-options'); exportChecks.append(l1, l2);
-  const a = el('label'), b = el('label'), f = el('label'); a.append('Tabla a exportar ', src); b.append('Delimitador ', dl); f.append('Formato ', format);
-  exportSettings.append(a, f, fileNameLabel, b, exportChecks);
+  const scopeLabel = el('label'); scopeLabel.append('Exportar hojas ', scope);
+  const a = el('label'), b = el('label'), f = el('label');
+  a.append('Tabla a exportar ', src); b.append('Delimitador ', dl); f.append('Formato ', format);
+  const workbookFormatHint = el('p', 'hint', 'El libro con todas las hojas se guardará como Excel (.xlsx).');
+  exportSettings.append(scopeLabel, a, f, workbookFormatHint, fileNameLabel, b, exportChecks);
   const grid = el('div', 'col-checks'), tools = el('div', 'export-tools'), columnSearch = el('input');
   columnSearch.type = 'search'; columnSearch.placeholder = 'Buscar columna…'; columnSearch.setAttribute('aria-label', 'Buscar columna');
   const namesInput = el('textarea'); namesInput.rows = 3; namesInput.placeholder = 'Pega varios nombres, uno por línea o celda';
@@ -162,10 +172,17 @@ export async function exportDialog(tables, activeId, original, sourceFileName = 
   const bulk = el('div', 'bulk-match'); bulk.append(suggestions, bulkInputGroup, matchStatus);
   const selectionLayout = el('div', 'filter-selection-layout'), selectionPanel = el('div', 'selection-list-panel');
   selectionPanel.append(grid); selectionLayout.append(bulk, selectionPanel);
+  const allSheetsHint = el('p', 'hint', 'Se exportarán todas las hojas originales disponibles y las columnas visibles de cada una.');
+  const singleSheetHint = el('p', 'hint', 'Solo se exportan las columnas marcadas. Usa los nombres o la sugerencia para seleccionar coincidencias.');
   let cols = [], selected = new Set();
   const shown = () => cols.filter(c => c.name.toLowerCase().includes(columnSearch.value.toLowerCase()));
   const slug = value => String(value ?? '').replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '_');
+  let selectedFormat = format.value;
   const updateFileName = () => {
+    if (hasMultipleSheets && scope.value !== 'single') {
+      fileName.value = slug(sourceFileName);
+      return;
+    }
     const t = src.value === 'original' ? { name: 'original' } : tables.find(x => x.id === src.value);
     fileName.value = `${slug(sourceFileName)}_${slug(t?.name || 'datos')}`;
   };
@@ -204,14 +221,37 @@ export async function exportDialog(tables, activeId, original, sourceFileName = 
   };
   all.type = none.type = 'button'; all.onclick = setAll(true); none.onclick = setAll(false); src.onchange = draw; columnSearch.oninput = renderColumns; draw();
   tools.append(el('strong', null, 'Columnas a exportar:'), columnSearch, all, none);
-  const updateFormat = () => { b.hidden = format.value === 'xlsx'; l2.hidden = format.value === 'xlsx'; extension.textContent = format.value === 'xlsx' ? '.xlsx' : '.csv'; };
-  format.onchange = updateFormat; updateFormat();
-  body.append(exportSettings, tools, selectionLayout, el('p', 'hint', 'Solo se exportan las columnas marcadas. Usa los nombres o la sugerencia para seleccionar coincidencias.'));
+  const updateFormat = () => {
+    const batch = hasMultipleSheets && scope.value !== 'single';
+    const workbook = batch && scope.value === 'workbook';
+    scopeLabel.hidden = !batch;
+    a.hidden = batch;
+    tools.hidden = batch;
+    selectionLayout.hidden = batch;
+    allSheetsHint.hidden = !batch;
+    singleSheetHint.hidden = batch;
+    f.hidden = workbook;
+    workbookFormatHint.hidden = !workbook;
+    b.hidden = workbook || selectedFormat === 'xlsx';
+    l2.hidden = workbook || selectedFormat === 'xlsx';
+    fileNameCaption.textContent = batch ? 'Nombre base de los archivos ' : 'Nombre del archivo ';
+    fileName.setAttribute('aria-label', batch ? 'Nombre base de los archivos' : 'Nombre del archivo');
+    extension.textContent = workbook || selectedFormat === 'xlsx' ? '.xlsx' : '.csv';
+  };
+  scope.onchange = () => { updateFileName(); updateFormat(); };
+  format.onchange = () => { selectedFormat = format.value; updateFormat(); };
+  updateFileName(); updateFormat();
+  body.append(exportSettings, allSheetsHint, tools, selectionLayout, singleSheetHint);
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
-  const ok = await openModal({ title: 'Exportar archivo', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Exportar', value: true, primary: true }] });
+  const ok = await openModal({ title: hasMultipleSheets ? 'Exportar hojas' : 'Exportar archivo', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Exportar', value: true, primary: true }] });
   listHeightObserver.disconnect();
   if (!ok) return null;
-  return { source: src.value, format: format.value, fileName: fileName.value.trim(), delimiter: dl.value, header: hd.checked, bom: bom.checked, columns: cols.filter(c => selected.has(c.index)) };
+  return {
+    source: src.value, scope: hasMultipleSheets ? scope.value : 'single',
+    format: hasMultipleSheets && scope.value === 'workbook' ? 'xlsx' : selectedFormat,
+    fileName: fileName.value.trim(), delimiter: dl.value, header: hd.checked, bom: bom.checked,
+    columns: cols.filter(c => selected.has(c.index)),
+  };
 }
 
 /** Una casilla por columna: las marcadas se conservan y las demás se eliminarán. */

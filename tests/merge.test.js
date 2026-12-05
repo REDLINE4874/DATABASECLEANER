@@ -38,6 +38,7 @@ test('ofrece las hojas de un libro como orígenes independientes para combinar',
       { name: 'Pedidos', columns: createColumns(['id', 'total']), rows: createRows([['P1', '25']]) },
     ]);
 
+  assert.equal(dataStore.getWorkTable().name, 'Clientes');
   const sources = dataStore.getMergeSources();
   assert.deepEqual(sources.map(source => source.name), ['libro.xlsx · Clientes', 'libro.xlsx · Pedidos']);
   const merged = mergeDatasets(sources.map(source => ({ ...dataStore.getMergeSource(source.id), id: source.id })), { addSource: false });

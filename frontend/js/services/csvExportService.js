@@ -11,19 +11,34 @@ export function toCsv(columns, rows, { delimiter = ',', header = true, bom = fal
   return (bom ? '\ufeff' : '') + lines.join('\r\n') + (lines.length ? '\r\n' : '');
 }
 
-/** Genera un libro Excel real y mantiene los valores de las celdas como texto. */
-export async function toXlsx(columns, rows, { header = true, sheetName = 'Datos' } = {}) {
+/** Genera un libro Excel real con varias hojas y mantiene los valores como texto. */
+export async function toXlsxSheets(sheets, { header = true } = {}) {
+  if (!sheets.length) throw new RangeError('Se requiere al menos una hoja para crear el libro.');
   await loadXlsx();
-  const matrix = [];
-  if (header) matrix.push(columns.map(c => c.name));
-  for (const row of rows) matrix.push(columns.map(c => row.v[c.index] ?? ''));
   const workbook = XLSX.utils.book_new();
-  const worksheet = XLSX.utils.aoa_to_sheet(matrix, { cellText: true });
-  const safeName = String(sheetName).replace(/[\\/?*\[\]:]/g, ' ').slice(0, 31) || 'Datos';
-  XLSX.utils.book_append_sheet(workbook, worksheet, safeName);
+  const usedNames = new Set();
+  for (const { columns, rows, name } of sheets) {
+    const matrix = [];
+    if (header) matrix.push(columns.map(c => c.name));
+    for (const row of rows) matrix.push(columns.map(c => row.v[c.index] ?? ''));
+    const worksheet = XLSX.utils.aoa_to_sheet(matrix, { cellText: true });
+    const baseName = String(name || 'Datos').replace(/[\\/?*\[\]:]/g, ' ').slice(0, 31) || 'Datos';
+    let safeName = baseName, suffix = 2;
+    while (usedNames.has(safeName.toLocaleLowerCase())) {
+      const ending = ` (${suffix++})`;
+      safeName = `${baseName.slice(0, 31 - ending.length)}${ending}`;
+    }
+    usedNames.add(safeName.toLocaleLowerCase());
+    XLSX.utils.book_append_sheet(workbook, worksheet, safeName);
+  }
   return new Blob([XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
+}
+
+/** Genera un libro Excel de una hoja. */
+export async function toXlsx(columns, rows, { header = true, sheetName = 'Datos' } = {}) {
+  return toXlsxSheets([{ columns, rows, name: sheetName }], { header });
 }
 
 /** Descarga un archivo nuevo; el archivo original nunca se sobrescribe. */
