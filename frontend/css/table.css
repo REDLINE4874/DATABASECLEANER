@@ -35,20 +35,9 @@
   min-height: 0;
 }
 
-.table-section:has(.data-table),
-#table-root:has(.data-table) {
-  flex: 0 0 auto;
-}
-
-#table-root:has(.data-table) .table-scroll {
-  flex: 0 0 auto;
-  max-height: 62vh;
-  min-height: auto;
-}
-
 .table-scroll {
   overflow: auto;
-  max-height: 62vh;
+  max-height: none;
   max-width: 100%;
   background: var(--md-sys-color-surface-container);
   scrollbar-width: thin;
@@ -403,12 +392,6 @@
   color: var(--md-sys-color-on-tertiary-container);
   font-weight: 600;
   background: var(--md-sys-color-tertiary-container);
-}
-
-@media (max-width: 800px) {
-  .table-scroll {
-    max-height: calc(100vh - 160px);
-  }
 }
 
 @media (max-width: 640px) {

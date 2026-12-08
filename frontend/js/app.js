@@ -18,6 +18,11 @@ import './ui/customControls.js';
 const $ = id => document.getElementById(id);
 const rec = op => operationManager.record({ baseId: dataStore.getCurrentBaseId(), base: dataStore.getMeta()?.fileName, ...op });
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const isOperationResult = table => table.kind !== 'work' && table.kind !== 'sheet';
+const getExportTables = () => {
+  const tables = dataStore.getTables(), results = tables.filter(isOperationResult);
+  return results.length ? results : tables;
+};
 const safeFileBase = value => {
   let name = String(value ?? '').replace(/\.(csv|xlsx)$/i, '').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/[. ]+$/g, '');
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) name = `_${name}`;
@@ -100,8 +105,10 @@ dataStore.subscribe(() => {
   $('stats').hidden = false;
   renderQualitySummary();
   $('export-btn').hidden = false;
-  const tabs = dataStore.getTables(), active = dataStore.getActive();
-  $('tabs').hidden = tabs.length < 2; $('toolbar').hidden = false;
+  const allTables = dataStore.getTables(), hasResults = allTables.some(isOperationResult);
+  const tabs = hasResults ? allTables.filter(table => table.kind !== 'work') : allTables;
+  const active = dataStore.getActive();
+  $('tabs').hidden = !hasResults && tabs.length < 2; $('toolbar').hidden = false;
   renderTabs($('tabs'), tabs, active.id, { onSelect: id => dataStore.setActive(id), onClose: id => dataStore.closeTable(id) });
   tableView.highlight = null;
   tableView.setTable(active);
@@ -330,7 +337,8 @@ $('dup-btn').onclick = async () => {
 
 // ---- Exportación, deshacer, restaurar e historial (Fase 4) ----
 $('export-btn').onclick = async () => {
-  const p = await exportDialog(dataStore.getTables(), dataStore.getActive().id, dataStore.getOriginal(), dataStore.getMeta().fileName);
+  const exportTables = getExportTables();
+  const p = await exportDialog(exportTables, dataStore.getActive().id, dataStore.getMeta().fileName);
   if (!p) return;
   if (p.scope !== 'single') {
     if (!p.fileName) return notify('warning', 'Escribe un nombre para los archivos.');
@@ -419,7 +427,7 @@ $('export-btn').onclick = async () => {
   }
   if (!p.columns.length) return notify('warning', 'Selecciona al menos una columna para exportar.');
   if (!p.fileName) return notify('warning', 'Escribe un nombre para el archivo.');
-  const t = p.source === 'original' ? { name: 'original', ...dataStore.getOriginal() } : dataStore.getTables().find(x => x.id === p.source);
+  const t = exportTables.find(x => x.id === p.source);
   const ext = p.format === 'xlsx' ? 'xlsx' : 'csv';
   const safeName = safeFileBase(p.fileName);
   if (!safeName) return notify('warning', 'Escribe un nombre válido para el archivo.');

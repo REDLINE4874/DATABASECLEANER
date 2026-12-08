@@ -64,18 +64,11 @@ Para compilar en modo debug sin crear instaladores:
 npx tauri build --debug --no-bundle
 ```
 
-## Publicar instaladores automáticamente en GitHub
+## Releases de Windows
 
-El workflow `.github/workflows/release.yml` compila los instaladores de Windows y los publica como assets de una GitHub Release al subir una etiqueta que comience con `v`. La versión de la etiqueta debe coincidir con `version` en `src-tauri/tauri.conf.json`.
+Los instaladores de Windows se publican automáticamente en [GitHub Releases](https://github.com/REDLINE4874/DATABASECLEANER/releases/latest). El workflow `.github/workflows/release.yml` se inicia al subir una etiqueta nueva con prefijo `v`, compila el commit asociado y adjunta los instaladores `.exe` y `.msi`.
 
-Para publicar la versión actual (`0.1.0`), primero sube los cambios al repositorio y luego ejecuta:
-
-```powershell
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-Cuando termine la ejecución en la pestaña **Actions**, la release publicada y sus instaladores estarán en **Releases**. Para una versión posterior, actualiza primero `version` en `src-tauri/tauri.conf.json` y crea una etiqueta nueva, por ejemplo `v0.1.1`. El workflow necesita permiso `contents: write`; si GitHub lo bloquea, revisa **Settings → Actions → General → Workflow permissions** y permite escritura.
+Para publicar, actualiza `version` en `src-tauri/tauri.conf.json`, sube primero el commit con el código actualizado y después crea y sube una etiqueta con la misma versión (por ejemplo, `v0.1.4`). Revisa **Actions** para confirmar que la compilación termine correctamente. Cada publicación debe usar una etiqueta nueva.
 
 ## Iconos
 
@@ -101,4 +94,4 @@ Esto sirve `frontend/` en `http://localhost:8080`. La app ya no usa manifest PWA
 - `src-tauri/`: configuración y código Rust de Tauri, permisos e iconos de escritorio.
 - `tests/`: pruebas automatizadas existentes (`npm test`).
 - `package.json` y `package-lock.json`: comandos y versiones de las dependencias de Node.
-- `.gitignore`: excluye `node_modules/`; `src-tauri/.gitignore` excluye artefactos de compilación de Rust.
+- `.gitignore`: excluye dependencias locales y archivos de depuración de npm; `src-tauri/.gitignore` excluye artefactos de compilación de Rust.

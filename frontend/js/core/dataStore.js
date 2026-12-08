@@ -94,7 +94,11 @@ export const dataStore = {
     state.tables.push({ ...table, original: t.original || snapshotTable(table) });
     state.activeId = t.id; emit();
   },
-  closeTable(id) { state.tables = state.tables.filter(t => t.id !== id); if (state.activeId === id) state.activeId = state.work.id; emit(); },
+  closeTable(id) {
+    state.tables = state.tables.filter(table => table.id !== id);
+    if (state.activeId === id) state.activeId = state.tables.find(table => table.kind !== 'sheet')?.id ?? state.work.id;
+    emit();
+  },
   /** Elimina filas de la tabla indicada y devuelve las eliminadas para poder deshacer. */
   removeRows(ids, tableId = state.activeId) {
     const table = getTable(state, tableId);

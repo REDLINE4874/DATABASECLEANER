@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dataStore } from '../frontend/js/core/dataStore.js';
 import { operationManager } from '../frontend/js/core/operationManager.js';
-import { createColumns, createRows } from '../frontend/js/core/dataModel.js';
+import { createColumns, createRows, createTable } from '../frontend/js/core/dataModel.js';
 
 const load = () => dataStore.load({ fileName: 'x.csv' }, createColumns(['a']), createRows([['1'], ['2'], ['3'], ['4']]));
 const ids = () => dataStore.getWorkTable().rows.map(r => r.v[0]);
@@ -35,6 +35,21 @@ test('columnas: ocultar no pierde datos; eliminar no toca el original; reinserta
   const removed = dataStore.removeRows(new Set([n.rows[0].id])); dataStore.reinsertRows(removed);
   assert.deepEqual(dataStore.getWorkTable().rows.map(r => r.v), [['1', 'p'], ['2', 'q'], ['3', 'r']]);
   dataStore.restoreOriginal(); assert.equal(dataStore.getWorkTable().columns.length, 3); assert.equal(dataStore.getWorkTable().view, null);
+});
+
+test('al cerrar un resultado activo, sigue seleccionado otro resultado antes de volver a datos de trabajo', () => {
+  load();
+  const work = dataStore.getWorkTable();
+  const first = createTable({ name: 'Resultado 1', kind: 'filter', columns: work.columns, rows: work.rows });
+  const second = createTable({ name: 'Resultado 2', kind: 'filter', columns: work.columns, rows: work.rows });
+  dataStore.addTable(first);
+  dataStore.addTable(second);
+
+  dataStore.closeTable(second.id);
+  assert.equal(dataStore.getActive().id, first.id);
+
+  dataStore.closeTable(first.id);
+  assert.equal(dataStore.getActive().id, work.id);
 });
 
 test('varias bases a la vez: cambiar de base y deshacer en la base correcta', () => {

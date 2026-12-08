@@ -136,10 +136,10 @@ export async function duplicateDialog(columns) {
   return { cols: columns.filter((_, i) => boxes[i].input.checked).map(c => c.index), ignoreCase: ci.checked, ignoreEmpty: ie.checked };
 }
 
-export async function exportDialog(tables, activeId, original, sourceFileName = 'datos') {
+export async function exportDialog(tables, activeId, sourceFileName = 'datos') {
   const hasMultipleSheets = tables.some(table => table.kind === 'sheet');
   const body = el('div', 'modal-form');
-  const src = sel([...tables.map(t => [t.id, `${t.name} · ${t.rows.length.toLocaleString()} registros`]), ['original', 'Datos originales (sin cambios)']]);
+  const src = sel(tables.map(t => [t.id, `${t.name} · ${t.rows.length.toLocaleString()} registros`]));
   src.value = activeId;
   const scope = sel([
     ['workbook', 'Todas en un libro Excel'],
@@ -172,7 +172,7 @@ export async function exportDialog(tables, activeId, original, sourceFileName = 
   const bulk = el('div', 'bulk-match'); bulk.append(suggestions, bulkInputGroup, matchStatus);
   const selectionLayout = el('div', 'filter-selection-layout'), selectionPanel = el('div', 'selection-list-panel');
   selectionPanel.append(grid); selectionLayout.append(bulk, selectionPanel);
-  const allSheetsHint = el('p', 'hint', 'Se exportarán todas las hojas originales disponibles y las columnas visibles de cada una.');
+  const allSheetsHint = el('p', 'hint', 'Se exportarán todas las hojas cargadas y las columnas visibles de cada una.');
   const singleSheetHint = el('p', 'hint', 'Solo se exportan las columnas marcadas. Usa los nombres o la sugerencia para seleccionar coincidencias.');
   let cols = [], selected = new Set();
   const shown = () => cols.filter(c => c.name.toLowerCase().includes(columnSearch.value.toLowerCase()));
@@ -183,11 +183,11 @@ export async function exportDialog(tables, activeId, original, sourceFileName = 
       fileName.value = slug(sourceFileName);
       return;
     }
-    const t = src.value === 'original' ? { name: 'original' } : tables.find(x => x.id === src.value);
+    const t = tables.find(x => x.id === src.value);
     fileName.value = `${slug(sourceFileName)}_${slug(t?.name || 'datos')}`;
   };
   const draw = () => {
-    const t = src.value === 'original' ? original : tables.find(x => x.id === src.value);
+    const t = tables.find(x => x.id === src.value);
     cols = dialogOrder(t); const vis = new Set(visibleColumns(t).map(c => c.index));
     selected = new Set(vis);
     columnSearch.value = '';
