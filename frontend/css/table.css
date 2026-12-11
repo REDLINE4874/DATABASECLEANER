@@ -262,7 +262,7 @@
 }
 
 .row-num {
-  min-width: 3.5rem;
+  min-width: 6rem;
   color: var(--muted);
   text-align: right !important;
   font-variant-numeric: tabular-nums;
@@ -270,6 +270,21 @@
   left: 0;
   background: var(--md-sys-color-surface-container);
   z-index: 1;
+}
+
+.row-select-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  min-height: 34px;
+  cursor: pointer;
+}
+
+.data-table input.row-select {
+  flex: 0 0 18px;
+  margin: 0;
+  vertical-align: middle;
 }
 
 .data-table tbody tr:nth-child(even) .row-num {

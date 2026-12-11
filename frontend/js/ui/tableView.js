@@ -1,4 +1,5 @@
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const ROW_NUMBER_WIDTH = 96;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 function editInPlace(cell, initialValue, label, onCommit) {
@@ -72,14 +73,14 @@ function editHeaderInPlace(header, initialValue, label, onCommit) {
 }
 
 /** Construye una <table> con textContent (nunca innerHTML): el contenido de las celdas no se interpreta como HTML. */
-export function buildTableEl(columns, valueRows, firstNumber = 1, onSort = null, sort = null, flags = null, onEdit = null, rowIds = null, onEditHeader = null, columnWidths = null) {
+export function buildTableEl(columns, valueRows, firstNumber = 1, onSort = null, sort = null, flags = null, onEdit = null, rowIds = null, onEditHeader = null, columnWidths = null, selectedRowIds = null, onSelectRow = null) {
   const table = el('table', 'data-table');
   if (columnWidths) {
     table.style.tableLayout = 'fixed';
-    table.style.width = `${columnWidths.reduce((sum, width) => sum + width, 56)}px`;
+    table.style.width = `${columnWidths.reduce((sum, width) => sum + width, ROW_NUMBER_WIDTH)}px`;
     const colgroup = document.createElement('colgroup');
     colgroup.append(el('col'));
-    colgroup.lastElementChild.style.width = '56px';
+    colgroup.lastElementChild.style.width = `${ROW_NUMBER_WIDTH}px`;
     columnWidths.forEach(width => {
       const col = el('col');
       col.style.width = `${width}px`;
@@ -128,8 +129,21 @@ export function buildTableEl(columns, valueRows, firstNumber = 1, onSort = null,
   valueRows.forEach((vals, i) => {
     const r = el('tr'), mark = flags && flags[i];
     if (mark) r.className = 'dup-row';
-    r.append(el('td', 'row-num', (mark ? '● ' : '') + (firstNumber + i)));
-    if (mark) r.firstChild.title = 'Registro duplicado';
+    const rowNum = el('td', 'row-num');
+    const rowNumber = (mark ? '● ' : '') + (firstNumber + i);
+    if (onSelectRow && rowIds?.[i] != null) {
+      const label = el('label', 'row-select-label');
+      const checkbox = el('input', 'row-select');
+      checkbox.type = 'checkbox';
+      checkbox.checked = selectedRowIds?.has(rowIds[i]) || false;
+      checkbox.setAttribute('aria-label', `Marcar registro ${firstNumber + i} para eliminar`);
+      checkbox.title = 'Marcar registro para eliminar';
+      checkbox.onchange = () => onSelectRow(rowIds[i], checkbox.checked);
+      label.append(checkbox, el('span', null, rowNumber));
+      rowNum.append(label);
+    } else rowNum.textContent = rowNumber;
+    if (mark) rowNum.title = 'Registro duplicado';
+    r.append(rowNum);
     for (const c of columns) {
       const td = el('td', onEdit ? 'editable-cell' : null, vals[c.index] ?? '');
       if (onEdit) {
@@ -158,7 +172,7 @@ export function buildTableEl(columns, valueRows, firstNumber = 1, onSort = null,
 export class TableView {
   constructor(root) {
     this.root = root; this.pageSize = 100; this.page = 0; this.sort = null; this.table = null; this.order = []; this.highlight = null;
-    this.onEdit = null; this.onEditHeader = null;
+    this.onEdit = null; this.onEditHeader = null; this.onSelectionChange = null; this.selectedRowIds = new Set();
     this.scroll = el('div', 'table-scroll'); this.scroll.tabIndex = 0;
     this.scroll.setAttribute('role', 'region'); this.scroll.setAttribute('aria-label', 'Tabla de datos');
     this.scroll.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown ArrowLeft ArrowRight');
@@ -223,10 +237,22 @@ export class TableView {
       return Math.max(72, Math.ceil(headerWidth + 48), Math.ceil(valueWidth + 20));
     });
   }
+  getSelectedRowIds() { return new Set(this.selectedRowIds); }
+  selectRow(rowId, selected) {
+    if (selected) this.selectedRowIds.add(rowId);
+    else this.selectedRowIds.delete(rowId);
+    this.onSelectionChange?.(this.selectedRowIds.size);
+  }
   pages() { return Math.max(1, Math.ceil(this.order.length / (this.pageSize || this.order.length || 1))); }
   go(p) { this.page = Math.min(Math.max(0, p), this.pages() - 1); this.render(); }
   setTable(table) {
+    if (this.table?.id !== table?.id) this.selectedRowIds.clear();
     this.table = table; this.page = 0; this.sort = null; this.order = table ? table.rows : [];
+    if (table) {
+      const rowIds = new Set(table.rows.map(row => row.id));
+      for (const rowId of this.selectedRowIds) if (!rowIds.has(rowId)) this.selectedRowIds.delete(rowId);
+    }
+    this.onSelectionChange?.(this.selectedRowIds.size);
     this.columnWidths = table ? this.measureColumnWidths(this.table.view || this.table.columns, table.rows) : null;
     this.render();
   }
@@ -247,7 +273,8 @@ export class TableView {
     this.scroll.replaceChildren(total === 0
       ? el('p', 'empty-state', 'El archivo no contiene registros de datos.')
       : buildTableEl(this.table.view || this.table.columns, slice.map(r => r.v), start + 1, c => this.sortBy(c), this.sort,
-        this.highlight && slice.map(r => this.highlight.has(r.id)), this.onEdit, slice.map(r => r.id), this.onEditHeader, this.columnWidths));
+        this.highlight && slice.map(r => this.highlight.has(r.id)), this.onEdit, slice.map(r => r.id), this.onEditHeader, this.columnWidths,
+        this.selectedRowIds, (rowId, selected) => this.selectRow(rowId, selected)));
     this.info.textContent = total ? `Registros ${start + 1}–${start + slice.length} de ${total.toLocaleString()} · Página ${this.page + 1} de ${this.pages()}` : 'Sin registros';
     this.btns[0].disabled = this.btns[1].disabled = this.page === 0;
     this.btns[2].disabled = this.btns[3].disabled = this.page >= this.pages() - 1;

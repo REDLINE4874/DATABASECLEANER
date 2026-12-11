@@ -77,6 +77,10 @@ tableView.onEditHeader = (columnIndex, value) => {
   });
   notify('success', `Se renombró la columna a "${value}".`);
 };
+tableView.onSelectionChange = count => {
+  $('selected-row-count').textContent = count.toLocaleString();
+  $('delete-selected-btn').disabled = count === 0;
+};
 let duplicateCount = 0, duplicateBaseId = null;
 const updateDuplicateStat = () => {
   const counter = $('duplicate-count');
@@ -294,6 +298,23 @@ $('shuffle-btn').onclick = () => {
     undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `Se aleatorizó el orden de ${affected.toLocaleString()} registros en "${t.name}".`);
 };
+$('delete-selected-btn').onclick = async () => {
+  const table = dataStore.getActive(), selected = tableView.getSelectedRowIds();
+  const selectedRows = table.rows.filter(row => selected.has(row.id));
+  if (!selectedRows.length) return;
+  const ok = await openModal({
+    title: 'Eliminar filas marcadas',
+    description: `Se eliminarán ${selectedRows.length.toLocaleString()} registros de "${table.name}". Puedes deshacer esta acción.`,
+    body: el('div'),
+    actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar filas', value: true, primary: true }],
+  });
+  if (!ok) return;
+  const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
+  const removed = dataStore.removeRows(new Set(selectedRows.map(row => row.id)), table.id);
+  rec({ type: 'delete-rows', params: { rowIds: removed.map(row => row.id) }, dataset: table.id, affected: removed.length,
+    destructive: true, undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
+  notify('success', `Se eliminaron ${removed.length.toLocaleString()} filas de "${table.name}". Puedes deshacer esta acción.`);
+};
 
 // ---- Herramientas: los resultados modifican la hoja activa y el original queda para restaurar ----
 $('filter-btn').onclick = async () => {
@@ -509,7 +530,7 @@ $('restore-btn').onclick = async () => {
     undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `"${t.name}" se restauró a su estado original.`);
 };
-const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'keep-duplicates': 'Conservar registros repetidos', 'delete-duplicates': 'Eliminación de duplicados', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
+const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'keep-duplicates': 'Conservar registros repetidos', 'delete-duplicates': 'Eliminación de duplicados', 'delete-rows': 'Eliminación manual de registros', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
 OP_NAMES.shuffle = 'Aleatorización de registros';
 OP_NAMES['filter-exclude-values'] = 'Filtro por valores excluidos';
 OP_NAMES['remove-phone-prefix'] = 'Limpieza de prefijo celular';
