@@ -18,8 +18,30 @@ export function openModal({ title, description = '', body, actions, actionsClass
     actionsContainer.className = `modal-actions${actionsClass ? ` ${actionsClass}` : ''}`;
     actionsContainer.replaceChildren(...actions.map(a => {
       const btn = document.createElement('button');
-      btn.type = 'button'; btn.textContent = a.label;
-      btn.className = a.primary ? 'btn btn-primary' : 'btn';
+      btn.type = 'button';
+      btn.className = `btn${a.primary ? ' btn-primary' : ''}${a.cancel ? ' modal-action-cancel' : ''}`;
+      btn.autofocus = Boolean(a.autofocus);
+      if (a.icon) {
+        const icon = document.createElement('span');
+        icon.className = 'material-symbols-rounded modal-action-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = a.icon;
+        btn.append(icon);
+      }
+      if (a.description) {
+        const copy = document.createElement('span');
+        copy.className = 'modal-action-copy';
+        const title = document.createElement('strong');
+        title.className = 'modal-action-title';
+        title.textContent = a.label;
+        const detail = document.createElement('span');
+        detail.className = 'modal-action-description';
+        detail.textContent = a.description;
+        copy.append(title, detail);
+        btn.append(copy);
+      } else {
+        btn.textContent = a.label;
+      }
       btn.onclick = () => { result = a.value; d.close(); };
       return btn;
     }));

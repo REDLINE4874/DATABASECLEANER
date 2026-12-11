@@ -358,29 +358,23 @@ $('dup-btn').onclick = async () => {
   updateDuplicateStat();
   if (!groups.length) return notify('info', 'No se encontraron duplicados con esos criterios.');
   const actions = [
-    { label: 'Conservar solo registros repetidos', value: 'keep' },
-    { label: 'Resaltar en la tabla', value: 'highlight' },
-    { label: 'Cancelar', value: false },
+    { label: 'Eliminar excedentes', description: 'Conserva una fila por grupo', icon: 'cleaning_services', value: 'delete', primary: true },
+    { label: 'Eliminar originales y copias', description: 'Borra todos los registros duplicados', icon: 'delete_forever', value: 'delete-all' },
+    { label: 'Resaltar en la tabla', description: 'Marca duplicados sin borrar', icon: 'ink_highlighter', value: 'highlight' },
+    { label: 'Cancelar', value: false, cancel: true, autofocus: true },
   ];
-  actions.unshift({ label: 'Eliminar excedentes', value: 'delete', primary: true });
-  actions.splice(1, 0, { label: 'Eliminar originales y copias', value: 'delete-all' });
-  const choice = await openModal({ title: 'Duplicados encontrados', description: `${stats.groups.toLocaleString()} conjuntos con registros repetidos · ${stats.excess.toLocaleString()} registros excedentes. Los cambios se aplican a "${t.name}"; su estado original queda disponible en Restaurar. Al eliminar excedentes, se conserva la fila con más campos completos; en empate, la primera.`,
+  const summary = el('div', 'duplicates-summary');
+  summary.append(
+    el('strong', null, `${stats.groups.toLocaleString()} grupos duplicados`),
+    el('span', null, `${stats.excess.toLocaleString()} registros excedentes`),
+  );
+  const choice = await openModal({ title: 'Duplicados encontrados', description: `Hoja: ${t.name}`,
     actions,
     actionsClass: 'modal-actions--duplicates',
-    body: el('div') });
+    body: summary });
   if (choice === 'highlight') {
     tableView.highlight = new Set(groups.flat().map(r => r.id)); tableView.render();
     notify('info', `${stats.involved.toLocaleString()} registros duplicados marcados con ● en la tabla (se quitan al cambiar de pestaña o de datos).`);
-  } else if (choice === 'keep') {
-    const duplicateIds = new Set(groups.flat().map(row => row.id));
-    const rows = t.rows.filter(row => duplicateIds.has(row.id));
-    const removed = t.rows.length - rows.length;
-    if (!removed) return notify('info', 'Todos los registros pertenecen a grupos repetidos; la hoja no cambió.');
-    const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
-    dataStore.setRows(rows, t.id);
-    rec({ type: 'keep-duplicates', params: p, dataset: t.id, affected: removed, destructive: true, undoable: true,
-      undo: () => dataStore.restoreBase(snapshot, baseId) });
-    notify('success', `Se conservaron ${rows.length.toLocaleString()} registros repetidos en "${t.name}" y se quitaron ${removed.toLocaleString()} registros sin repetir. El original sigue disponible en Restaurar.`);
   } else if (choice === 'delete') {
     const rm = rowsToRemove(groups, 'most-complete');
     const ids = new Set(rm.map(r => r.id));
@@ -543,7 +537,7 @@ $('restore-btn').onclick = async () => {
     undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `"${t.name}" se restauró a su estado original.`);
 };
-const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'keep-duplicates': 'Conservar registros repetidos', 'delete-duplicates': 'Eliminación de duplicados', 'delete-duplicate-groups': 'Eliminación completa de duplicados', 'delete-rows': 'Eliminación manual de registros', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
+const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'delete-duplicates': 'Eliminación de duplicados', 'delete-duplicate-groups': 'Eliminación completa de duplicados', 'delete-rows': 'Eliminación manual de registros', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
 OP_NAMES.shuffle = 'Aleatorización de registros';
 OP_NAMES['filter-exclude-values'] = 'Filtro por valores excluidos';
 OP_NAMES['remove-phone-prefix'] = 'Limpieza de prefijo celular';
