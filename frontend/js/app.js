@@ -19,11 +19,7 @@ const $ = id => document.getElementById(id);
 const rec = op => operationManager.record({ baseId: dataStore.getCurrentBaseId(), base: dataStore.getMeta()?.fileName, ...op });
 const snapshotCurrentBase = () => dataStore.snapshotBase(dataStore.getCurrentBaseId());
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const isOperationResult = table => table.kind !== 'work' && table.kind !== 'sheet';
-const getExportTables = () => {
-  const tables = dataStore.getTables(), results = tables.filter(isOperationResult);
-  return results.length ? results : tables;
-};
+const getExportTables = () => dataStore.getTables();
 const safeFileBase = value => {
   let name = String(value ?? '').replace(/\.(csv|xlsx)$/i, '').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/[. ]+$/g, '');
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) name = `_${name}`;
@@ -96,9 +92,10 @@ function syncWorkspaceState() {
 }
 
 function renderQualitySummary() {
-  const stats = dataStore.getStats();
-  const original = dataStore.getOriginal();
-  const work = dataStore.getWorkTable();
+  const active = dataStore.getActive();
+  const stats = dataStore.getTableStats(active.id);
+  const original = dataStore.getTableOriginal(active.id);
+  const work = active;
   const completeness = Number(stats.completeness.toFixed(1));
   const progress = $('quality-progress');
 
@@ -127,7 +124,8 @@ dataStore.subscribe(() => {
   if (duplicateBaseId !== null && duplicateBaseId !== baseId) duplicateCount = 0;
   duplicateBaseId = baseId;
   updateDuplicateStat();
-  const meta = dataStore.getMeta(), s = dataStore.getStats();
+  const active = dataStore.getActive();
+  const meta = dataStore.getMeta(), s = dataStore.getTableStats(active.id);
   $('file-label').textContent = meta.fileName;
   $('file-label').hidden = false;
   const items = [['Registros', s.rows.toLocaleString()], ['Codificación', meta.encoding]];
@@ -135,10 +133,9 @@ dataStore.subscribe(() => {
   $('stats').hidden = false;
   renderQualitySummary();
   $('export-btn').hidden = false;
-  const allTables = dataStore.getTables(), hasResults = allTables.some(isOperationResult);
-  const tabs = hasResults ? allTables.filter(table => table.kind !== 'work') : allTables;
-  const active = dataStore.getActive();
-  $('tabs').hidden = !hasResults && tabs.length < 2; $('toolbar').hidden = false;
+  const allTables = dataStore.getTables();
+  const tabs = allTables;
+  $('tabs').hidden = tabs.length < 2; $('toolbar').hidden = false;
   renderTabs($('tabs'), tabs, active.id, { onSelect: id => dataStore.setActive(id), onClose: id => dataStore.closeTable(id) });
   tableView.highlight = null;
   tableView.setTable(active);
@@ -308,7 +305,7 @@ $('filter-btn').onclick = async () => {
   const first = [...p.values][0], what = p.values.size > 1 ? `${p.values.size} valores` : (first === '' ? '(vacío)' : first);
   const name = `Sin ${t.columns[p.col].name}: ${what}`.slice(0, 40);
   const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
-  dataStore.addTable(createTable({ name: `${name} (${rows.length.toLocaleString()})`, kind: 'filter', columns: t.columns, rows }));
+  dataStore.addTable(createTable({ name: `${name} (${rows.length.toLocaleString()})`, kind: 'table', columns: t.columns, rows }));
   rec({ type: 'filter-exclude-values', params: { column: t.columns[p.col].name, values: [...p.values] }, dataset: t.id, affected: rows.length,
     undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `Se creó una pestaña con ${rows.length.toLocaleString()} registros, excluyendo los valores seleccionados. La tabla seleccionada no cambió.`);
@@ -339,23 +336,22 @@ $('dup-btn').onclick = async () => {
   duplicateBaseId = dataStore.getCurrentBaseId();
   updateDuplicateStat();
   if (!groups.length) return notify('info', 'No se encontraron duplicados con esos criterios.');
-  const canDelete = t.kind === 'work' || t.kind === 'sheet';
   const actions = [
     { label: 'Crear tabla de duplicados', value: 'table' },
     { label: 'Resaltar en la tabla', value: 'highlight' },
     { label: 'Cancelar', value: false },
   ];
-  if (canDelete) actions.unshift({ label: 'Eliminar excedentes', value: 'delete', primary: true });
+  actions.unshift({ label: 'Eliminar excedentes', value: 'delete', primary: true });
   const choice = await openModal({ title: 'Duplicados encontrados', description: `${stats.groups.toLocaleString()} conjuntos con registros repetidos · ${stats.excess.toLocaleString()} registros excedentes.`,
     actions,
-    actionsClass: `modal-actions--duplicates${canDelete ? '' : ' modal-actions--duplicates-no-delete'}`,
+    actionsClass: 'modal-actions--duplicates',
     body: el('div') });
   if (choice === 'highlight') {
     tableView.highlight = new Set(groups.flat().map(r => r.id)); tableView.render();
     notify('info', `${stats.involved.toLocaleString()} registros duplicados marcados con ● en la tabla (se quitan al cambiar de pestaña o de datos).`);
   } else if (choice === 'table') {
     const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
-    dataStore.addTable(createTable({ name: `Duplicados ${++counters.dup} (${stats.involved.toLocaleString()})`, kind: 'duplicates', columns: t.columns, rows: groups.flat() }));
+    dataStore.addTable(createTable({ name: `Duplicados ${++counters.dup} (${stats.involved.toLocaleString()})`, kind: 'table', columns: t.columns, rows: groups.flat() }));
     rec({ type: 'duplicates-table', params: p, dataset: t.id, affected: stats.involved,
       undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
   } else if (choice === 'delete') {
@@ -379,7 +375,7 @@ $('export-btn').onclick = async () => {
     const baseName = safeFileBase(p.fileName);
     if (!baseName) return notify('warning', 'Escribe un nombre válido para los archivos.');
     const tables = dataStore.getTables();
-    const sheets = [dataStore.getWorkTable(), ...tables.filter(table => table.kind === 'sheet')]
+    const sheets = tables
       .filter(Boolean)
       .map(table => ({ table, columns: visibleColumns(table), rows: table.rows }));
     if (sheets.some(sheet => !sheet.columns.length)) {

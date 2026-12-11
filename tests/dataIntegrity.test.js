@@ -52,6 +52,36 @@ test('al cerrar un resultado activo, sigue seleccionado otro resultado antes de 
   assert.equal(dataStore.getActive().id, work.id);
 });
 
+test('las tablas de resultados tienen filas y columnas independientes y se pueden combinar', () => {
+  load();
+  const work = dataStore.getWorkTable();
+  const selectedRows = work.rows.filter(row => row.v[0] !== '2');
+  const result = createTable({ name: 'Resultado filtrado', kind: 'table', columns: work.columns, rows: selectedRows });
+  const snapshot = dataStore.snapshotBase();
+
+  dataStore.addTable(result);
+  const added = dataStore.getActive();
+  assert.notEqual(added.rows[0].id, selectedRows[0].id);
+  assert.notEqual(added.rows[0], selectedRows[0]);
+  assert.notEqual(added.rows[0].v, selectedRows[0].v);
+  assert.notEqual(added.columns[0], work.columns[0]);
+
+  dataStore.setCell(added.rows[0].id, 0, 'editado', added.id);
+  dataStore.renameColumn(0, 'resultado', added.id);
+  dataStore.removeRows(new Set(added.rows.slice(1).map(row => row.id)), added.id);
+  assert.deepEqual(work.columns.map(column => column.name), ['a']);
+  assert.deepEqual(work.rows.map(row => row.v), [['1'], ['2'], ['3'], ['4']]);
+
+  const currentResult = dataStore.getTables().find(table => table.id === added.id);
+  assert.equal(dataStore.getMergeSources().some(source => source.id === added.id), true);
+  assert.deepEqual(dataStore.getMergeSource(added.id).rows, [['editado']]);
+  assert.equal(toCsv(currentResult.columns, currentResult.rows), 'resultado\r\neditado\r\n');
+
+  dataStore.restoreBase(snapshot);
+  assert.deepEqual(dataStore.getTables().map(table => table.id), [work.id]);
+  assert.equal(dataStore.getActive().id, work.id);
+});
+
 test('varias bases a la vez: cambiar de base y deshacer en la base correcta', () => {
   dataStore.load({ fileName: 'A' }, createColumns(['a']), createRows([['1'], ['2'], ['3']]));
   const idA = dataStore.getCurrentBaseId();

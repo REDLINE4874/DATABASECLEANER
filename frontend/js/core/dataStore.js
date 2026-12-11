@@ -51,15 +51,15 @@ export const dataStore = {
   getBaseFile(id) { const b = bases.find(x => x.id === id); return { name: b.meta.fileName, columns: b.work.columns, rows: b.work.rows.map(r => r.v) }; },
   getMergeSources: () => bases.flatMap(b => [
     { id: b.id, name: b.meta.sheetNames?.length > 1 ? `${b.meta.fileName} · ${b.meta.sheetNames[0] || b.work.name}` : b.meta.fileName, rows: b.work.rows.length, columns: b.work.columns.length },
-    ...b.tables.filter(t => t.kind === 'sheet').map(t => ({
+    ...b.tables.map(t => ({
       id: t.id, name: `${b.meta.fileName} · ${t.name}`, rows: t.rows.length, columns: t.columns.length,
     })),
   ]),
   getMergeSource(id) {
     for (const b of bases) {
       if (b.id === id) return { name: b.meta.sheetNames?.length > 1 ? `${b.meta.fileName} · ${b.meta.sheetNames[0] || b.work.name}` : b.meta.fileName, columns: b.work.columns, rows: b.work.rows.map(r => r.v) };
-      const sheet = b.tables.find(t => t.id === id && t.kind === 'sheet');
-      if (sheet) return { name: `${b.meta.fileName} · ${sheet.name}`, columns: sheet.columns, rows: sheet.rows.map(r => r.v) };
+      const table = b.tables.find(t => t.id === id);
+      if (table) return { name: `${b.meta.fileName} · ${table.name}`, columns: table.columns, rows: table.rows.map(r => r.v) };
     }
     throw new Error(`No se encontró el origen seleccionado: ${id}`);
   },
@@ -108,12 +108,26 @@ export const dataStore = {
   },
   getWorkTable: () => state?.work,
   getStats() { return state ? (state.stats ||= computeStats(state.work)) : null; },
+  getTableStats(id = state.activeId) {
+    const table = getTable(state, id);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${id}`);
+    return computeStats(table);
+  },
   getTables: () => [state.work, ...state.tables],
   getActive() { return this.getTables().find(t => t.id === state.activeId) || state.work; },
   setActive(id) { state.activeId = id; emit(); },
   addTable(t) {
-    const table = { ...t, hasHeader: t.hasHeader ?? true };
-    state.tables.push({ ...table, original: t.original || snapshotTable(table) });
+    const columns = t.columns.map(column => ({ ...column }));
+    const columnsByIndex = new Map(columns.map(column => [column.index, column]));
+    const table = {
+      ...t,
+      columns,
+      rows: createRows(t.rows.map(row => row.v.slice())),
+      hasHeader: t.hasHeader ?? true,
+      headerValues: t.headerValues ? t.headerValues.slice() : null,
+      view: t.view ? t.view.map(column => columnsByIndex.get(column.index) || { ...column }) : t.view,
+    };
+    state.tables.push({ ...table, original: snapshotTable(table) });
     state.activeId = t.id; emit();
   },
   closeTable(id) {

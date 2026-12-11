@@ -140,13 +140,13 @@ export async function duplicateDialog(columns) {
 }
 
 export async function exportDialog(tables, activeId, sourceFileName = 'datos') {
-  const hasMultipleSheets = tables.some(table => table.kind === 'sheet');
+  const hasMultipleSheets = tables.length > 1;
   const body = el('div', 'modal-form');
   const src = sel(tables.map(t => [t.id, `${t.name} · ${t.rows.length.toLocaleString()} registros`]));
   src.value = activeId;
   const scope = sel([
     ['workbook', 'Todas en un libro Excel'],
-    ['separate', 'Un archivo por hoja'],
+    ['separate', 'Un archivo por tabla'],
     ['single', 'Exportar una sola tabla'],
   ]);
   const dl = sel([[',', 'Coma ( , )'], [';', 'Punto y coma ( ; )'], ['\t', 'Tabulador'], ['|', 'Barra vertical ( | )']]);
@@ -157,7 +157,7 @@ export async function exportDialog(tables, activeId, sourceFileName = 'datos') {
   const fileNameLabel = el('label', 'export-file-name'); fileNameLabel.append(fileNameCaption, fileName, extension);
   const [l1, hd] = check('Incluir fila de encabezados', true), [l2, bom] = check('Compatibilidad con Excel (UTF-8 con BOM)', true);
   const exportSettings = el('div', 'export-settings'), exportChecks = el('div', 'export-check-options'); exportChecks.append(l1, l2);
-  const scopeLabel = el('label'); scopeLabel.append('Exportar hojas ', scope);
+  const scopeLabel = el('label'); scopeLabel.append('Exportar tablas ', scope);
   const a = el('label'), b = el('label'), f = el('label');
   a.append('Tabla a exportar ', src); b.append('Delimitador ', dl); f.append('Formato ', format);
   const workbookFormatHint = el('p', 'hint', 'El libro con todas las hojas se guardará como Excel (.xlsx).');
@@ -242,7 +242,7 @@ export async function exportDialog(tables, activeId, sourceFileName = 'datos') {
   updateFileName(); updateFormat();
   body.append(exportSettings, tools, selectionLayout);
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
-  const ok = await openModal({ title: hasMultipleSheets ? 'Exportar hojas' : 'Exportar archivo', description: 'Elige formato, nombre y columnas.',
+  const ok = await openModal({ title: hasMultipleSheets ? 'Exportar tablas' : 'Exportar archivo', description: 'Elige formato, nombre y columnas.',
     body, actions: [{ label: 'Cancelar', value: false }, { label: 'Exportar', value: true, primary: true }] });
   listHeightObserver.disconnect();
   if (!ok) return null;
