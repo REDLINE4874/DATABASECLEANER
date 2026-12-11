@@ -15,6 +15,9 @@ export function findDuplicates(table, { cols = [], ignoreCase = false, ignoreEmp
 
 /** Filas a eliminar según la fila que se debe conservar en cada grupo. */
 export const rowsToRemove = (groups, keep, manualSelections = null) => {
+  if (keep === 'all') {
+    return groups.flatMap(group => group);
+  }
   if (keep === 'manual') {
     const manual = manualSelections instanceof Map
       ? manualSelections

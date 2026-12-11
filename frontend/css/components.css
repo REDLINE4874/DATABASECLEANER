@@ -853,7 +853,7 @@ dialog::backdrop {
 
 .modal-actions--duplicates {
   display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) repeat(3, minmax(150px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .modal-actions--duplicates-no-delete {

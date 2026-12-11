@@ -363,6 +363,7 @@ $('dup-btn').onclick = async () => {
     { label: 'Cancelar', value: false },
   ];
   actions.unshift({ label: 'Eliminar excedentes', value: 'delete', primary: true });
+  actions.splice(1, 0, { label: 'Eliminar originales y copias', value: 'delete-all' });
   const choice = await openModal({ title: 'Duplicados encontrados', description: `${stats.groups.toLocaleString()} conjuntos con registros repetidos · ${stats.excess.toLocaleString()} registros excedentes. Los cambios se aplican a "${t.name}"; su estado original queda disponible en Restaurar. Al eliminar excedentes, se conserva la fila con más campos completos; en empate, la primera.`,
     actions,
     actionsClass: 'modal-actions--duplicates',
@@ -385,9 +386,21 @@ $('dup-btn').onclick = async () => {
     const ids = new Set(rm.map(r => r.id));
     const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
     dataStore.removeRows(ids, t.id);
+    duplicateCount = 0;
+    updateDuplicateStat();
     rec({ type: 'delete-duplicates', params: { ...p, keep: 'most-complete' }, dataset: t.id, affected: rm.length, destructive: true, undoable: true,
       undo: () => dataStore.restoreBase(snapshot, baseId) });
     notify('success', `${rm.length.toLocaleString()} registros duplicados eliminados de "${t.name}".`);
+  } else if (choice === 'delete-all') {
+    const rm = rowsToRemove(groups, 'all');
+    const ids = new Set(rm.map(r => r.id));
+    const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
+    dataStore.removeRows(ids, t.id);
+    duplicateCount = 0;
+    updateDuplicateStat();
+    rec({ type: 'delete-duplicate-groups', params: p, dataset: t.id, affected: rm.length, destructive: true, undoable: true,
+      undo: () => dataStore.restoreBase(snapshot, baseId) });
+    notify('success', `${rm.length.toLocaleString()} registros eliminados de "${t.name}" (originales y copias de los grupos duplicados).`);
   }
 };
 
@@ -530,7 +543,7 @@ $('restore-btn').onclick = async () => {
     undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `"${t.name}" se restauró a su estado original.`);
 };
-const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'keep-duplicates': 'Conservar registros repetidos', 'delete-duplicates': 'Eliminación de duplicados', 'delete-rows': 'Eliminación manual de registros', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
+const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'keep-duplicates': 'Conservar registros repetidos', 'delete-duplicates': 'Eliminación de duplicados', 'delete-duplicate-groups': 'Eliminación completa de duplicados', 'delete-rows': 'Eliminación manual de registros', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
 OP_NAMES.shuffle = 'Aleatorización de registros';
 OP_NAMES['filter-exclude-values'] = 'Filtro por valores excluidos';
 OP_NAMES['remove-phone-prefix'] = 'Limpieza de prefijo celular';

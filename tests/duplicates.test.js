@@ -43,6 +43,14 @@ test('eliminar duplicados conserva la fila más completa y, en empate, la primer
     ['2', '', 'segundo@example.test', ''],
   ]);
 });
+test('eliminar originales y copias incluye todas las filas de cada grupo', () => {
+  const t = mk([['1', 'x'], ['2', 'y'], ['1', 'z'], ['2', 'q'], ['3', 'unico']]);
+  const { groups } = findDuplicates(t, { cols: [0] });
+
+  assert.deepEqual(rowsToRemove(groups, 'all').map(row => row.v), [
+    ['1', 'x'], ['1', 'z'], ['2', 'y'], ['2', 'q'],
+  ]);
+});
 test('vacíos e ignorar mayúsculas configurables', () => {
   const t = mk([['', ''], ['', ''], ['A', '1'], ['a', '1']]);
   assert.equal(findDuplicates(t, { ignoreEmpty: true }).groups.length, 0);
