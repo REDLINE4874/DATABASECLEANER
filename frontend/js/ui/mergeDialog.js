@@ -78,10 +78,11 @@ export async function mergeDialog(sources, getSource) {
     form.append(el('label', null, 'En este origen: '), fileSel, el('label', null, 'columna: '), colSel, el('label', null, 'equivale a: '), targetSel, add);
     rows.append(form); mappingBox.append(rows);
   }
-  body.append(el('p', 'hint', 'Elige las bases o las hojas de Excel que quieres combinar. Los registros se apilan y las columnas se emparejan por nombre. Los orígenes no se modifican: el resultado se abre como una base nueva.'), baseSearch, list, opt, mappingBox, verdict, fileSummary, matrix, info, prev);
+  body.append(baseSearch, list, opt, mappingBox, verdict, fileSummary, matrix, info, prev);
   render();
   for (;;) {
-    if (!(await openModal({ title: 'Combinar bases y hojas', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Combinar', value: true, primary: true }] }))) return null;
+    if (!(await openModal({ title: 'Combinar bases', description: 'Selecciona al menos dos bases u hojas.',
+      body, actions: [{ label: 'Cancelar', value: false }, { label: 'Combinar', value: true, primary: true }] }))) return null;
     if (selected().length >= 2) break;
     verdict.textContent = '⚠ Selecciona al menos 2 bases u hojas para combinar.';
   }

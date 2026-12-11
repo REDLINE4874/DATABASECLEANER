@@ -67,9 +67,10 @@ export async function valueFilterDialog(table) {
   colSel.onchange = load; bulkInput.oninput = draw;
   const top = el('div', 'filter-controls'); const l = el('label'); l.append('Columna a filtrar ', colSel); top.append(l);
   valuesPanel.append(list); selectionLayout.append(bulk, valuesPanel);
-  body.append(top, el('p', 'hint', 'Marca los valores que quieres eliminar. La pestaña nueva mostrará los registros que no tengan esos valores; la tabla seleccionada no cambia.'), info, selectionLayout, selectionActions); load();
+  body.append(top, info, selectionLayout, selectionActions); load();
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
-  const ok = await openModal({ title: 'Filtrar por valores de una columna', body,
+  const ok = await openModal({ title: 'Filtrar base', description: 'Los registros coincidentes se excluirán en una tabla nueva.',
+    body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar del resultado', value: true, primary: true }] });
   listHeightObserver.disconnect();
   return ok ? { col: +colSel.value, values: new Set(selected) } : null;
@@ -103,10 +104,11 @@ export async function phonePrefixDialog(table) {
   };
   columnSearch.oninput = drawColumns;
   const searchLabel = el('label', 'column-picker-search-label', 'Buscar columna celular'); searchLabel.append(columnSearch);
-  body.append(searchLabel, picker, info, preview, el('p', 'hint', 'Solo se modifican los valores con más de 10 dígitos. Se quitan los dos primeros dígitos y los separadores que queden al inicio.'));
+  body.append(searchLabel, picker, info, preview);
   drawColumns();
   update();
-  const ok = await openModal({ title: 'Quitar prefijo de celulares', body,
+  const ok = await openModal({ title: 'Quitar prefijo', description: 'Se quitarán dos dígitos iniciales de valores con más de 10 dígitos.',
+    body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Aplicar regla', value: true, primary: true }] });
   return ok ? { col: +selectedColumn } : null;
 }
@@ -131,8 +133,9 @@ export async function duplicateDialog(columns) {
   const [l1, ci] = check('Ignorar mayúsculas y minúsculas', false);
   const [l2, ie] = check('Ignorar registros cuyas columnas comparadas están todas vacías', true);
   const options = el('div', 'duplicate-options'); options.append(l1, l2);
-  body.append(el('p', 'hint', 'Marca las columnas a comparar. Sin ninguna marcada se compara la fila completa.'), search, grid, options);
-  if (!(await openModal({ title: 'Buscar duplicados', body, actions: ACTIONS }))) return null;
+  body.append(search, grid, options);
+  if (!(await openModal({ title: 'Buscar duplicados', description: 'Sin columnas seleccionadas, se comparará la fila completa.',
+    body, actions: ACTIONS }))) return null;
   return { cols: columns.filter((_, i) => boxes[i].input.checked).map(c => c.index), ignoreCase: ci.checked, ignoreEmpty: ie.checked };
 }
 
@@ -172,8 +175,6 @@ export async function exportDialog(tables, activeId, sourceFileName = 'datos') {
   const bulk = el('div', 'bulk-match'); bulk.append(suggestions, bulkInputGroup, matchStatus);
   const selectionLayout = el('div', 'filter-selection-layout'), selectionPanel = el('div', 'selection-list-panel');
   selectionPanel.append(grid); selectionLayout.append(bulk, selectionPanel);
-  const allSheetsHint = el('p', 'hint', 'Se exportarán todas las hojas cargadas y las columnas visibles de cada una.');
-  const singleSheetHint = el('p', 'hint', 'Solo se exportan las columnas marcadas. Usa los nombres o la sugerencia para seleccionar coincidencias.');
   let cols = [], selected = new Set();
   const shown = () => cols.filter(c => c.name.toLowerCase().includes(columnSearch.value.toLowerCase()));
   const slug = value => String(value ?? '').replace(/\.[^.]+$/, '').replace(/[^\p{L}\p{N}_-]+/gu, '_');
@@ -228,8 +229,6 @@ export async function exportDialog(tables, activeId, sourceFileName = 'datos') {
     a.hidden = batch;
     tools.hidden = batch;
     selectionLayout.hidden = batch;
-    allSheetsHint.hidden = !batch;
-    singleSheetHint.hidden = batch;
     f.hidden = workbook;
     workbookFormatHint.hidden = !workbook;
     b.hidden = workbook || selectedFormat === 'xlsx';
@@ -241,9 +240,10 @@ export async function exportDialog(tables, activeId, sourceFileName = 'datos') {
   scope.onchange = () => { updateFileName(); updateFormat(); };
   format.onchange = () => { selectedFormat = format.value; updateFormat(); };
   updateFileName(); updateFormat();
-  body.append(exportSettings, allSheetsHint, tools, selectionLayout, singleSheetHint);
+  body.append(exportSettings, tools, selectionLayout);
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
-  const ok = await openModal({ title: hasMultipleSheets ? 'Exportar hojas' : 'Exportar archivo', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Exportar', value: true, primary: true }] });
+  const ok = await openModal({ title: hasMultipleSheets ? 'Exportar hojas' : 'Exportar archivo', description: 'Elige formato, nombre y columnas.',
+    body, actions: [{ label: 'Cancelar', value: false }, { label: 'Exportar', value: true, primary: true }] });
   listHeightObserver.disconnect();
   if (!ok) return null;
   return {
@@ -300,9 +300,10 @@ export async function columnsDialog(table) {
   selectionActions.append(btn('Marcar las mostradas para conservar', true), btn('Desmarcar las mostradas', false));
   top.append(search);
   selectionPanel.append(list); selectionLayout.append(bulk, selectionPanel);
-  body.append(el('p', 'hint', 'Marca las columnas que quieres conservar. Las que queden desmarcadas se eliminarán de la tabla seleccionada.'), top, info, selectionLayout, selectionActions); draw();
+  body.append(top, info, selectionLayout, selectionActions); draw();
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
-  const ok = await openModal({ title: 'Eliminar columnas', body, actions: [{ label: 'Cancelar', value: false }, { label: 'Continuar', value: true, primary: true }] });
+  const ok = await openModal({ title: 'Elegir columnas', description: 'Marca las columnas que quieres conservar.',
+    body, actions: [{ label: 'Cancelar', value: false }, { label: 'Continuar', value: true, primary: true }] });
   listHeightObserver.disconnect();
   if (!ok) return null;
   return { remove: table.columns.filter(c => !keep.has(c.index)) };
@@ -450,7 +451,8 @@ export async function concatenateColumnsDialog(table) {
   body.append(headerOptions, headerInfo, separatorLabel, separatorInfo, info, list, orderTitle, orderList, orderStatus);
   updateHeaderMode();
   updateInfo();
-  const ok = await openModal({ title: 'Concatenar columnas', body,
+  const ok = await openModal({ title: 'Concatenar columnas', description: 'Selecciona dos o más columnas y define su orden.',
+    body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Concatenar', value: true, primary: true }] });
   if (!ok) return null;
   return {

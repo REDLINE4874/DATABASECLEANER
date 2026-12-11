@@ -65,6 +65,28 @@ export const dataStore = {
   },
   getCurrentBaseId: () => state?.id,
   switchBase(id) { const b = bases.find(x => x.id === id); if (b) { state = b; emit(); } },
+  snapshotBase(id = state?.id) {
+    const b = bases.find(x => x.id === id);
+    if (!b) throw new Error(`No se encontró la base seleccionada: ${id}`);
+    return {
+      work: b.work,
+      tables: b.tables.slice(),
+      activeId: b.activeId,
+      original: b.original,
+      stats: b.stats,
+    };
+  },
+  restoreBase(snapshot, id = state?.id) {
+    const b = bases.find(x => x.id === id);
+    if (!b) throw new Error(`No se encontró la base seleccionada: ${id}`);
+    b.work = snapshot.work;
+    b.tables = snapshot.tables.slice();
+    b.activeId = snapshot.activeId;
+    b.original = snapshot.original;
+    b.stats = snapshot.stats;
+    state = b;
+    emit();
+  },
   closeBase(id) {
     const i = bases.findIndex(b => b.id === id); if (i < 0) return;
     bases.splice(i, 1); if (state.id === id) state = bases[bases.length - 1] || null; emit();
@@ -124,6 +146,38 @@ export const dataStore = {
   /** Restaura las filas guardadas por una operación reversible. */
   setRows(rows, tableId = state.activeId) {
     updateTable(state, tableId, current => ({ ...current, rows: rows.slice() }));
+  },
+  setCell(rowId, columnIndex, value, tableId = state.activeId) {
+    const table = getTable(state, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    const row = table.rows.find(item => String(item.id) === String(rowId));
+    if (!row) throw new Error(`No se encontró el registro seleccionado: ${rowId}`);
+    if (!table.columns.some(column => column.index === columnIndex)) {
+      throw new RangeError(`No se encontró la columna seleccionada: ${columnIndex}`);
+    }
+    updateTable(state, tableId, current => ({
+      ...current,
+      rows: current.rows.map(item => String(item.id) === String(rowId)
+        ? { ...item, v: item.v.map((currentValue, index) => index === columnIndex ? String(value) : currentValue) }
+        : item),
+    }));
+  },
+  renameColumn(columnIndex, name, tableId = state.activeId) {
+    const table = getTable(state, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    const column = table.columns.find(item => item.index === columnIndex);
+    if (!column) throw new Error(`No se encontró la columna seleccionada: ${columnIndex}`);
+    const value = String(name);
+    updateTable(state, tableId, current => ({
+      ...current,
+      columns: current.columns.map(item => item.index === columnIndex ? { ...item, name: value } : item),
+      headerValues: current.headerValues
+        ? current.headerValues.map((item, index) => index === columnIndex ? value : item)
+        : current.headerValues,
+      view: current.view
+        ? current.view.map(item => item.index === columnIndex ? { ...item, name: value } : item)
+        : current.view,
+    }));
   },
   setHeaderMode(tableId, hasHeader) {
     if (typeof hasHeader !== 'boolean') throw new TypeError('La opción de encabezados debe ser booleana.');

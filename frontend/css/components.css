@@ -237,6 +237,13 @@ label:has(input[type="checkbox"]) {
   transition: background 160ms var(--md-motion-standard);
 }
 
+.col-checks,
+.cond-list {
+  padding: 0.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
 .col-checks label:hover,
 .cond-list > label:hover {
   background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
@@ -754,6 +761,13 @@ dialog::backdrop {
   padding: 0.75rem 1.5rem 1.25rem;
 }
 
+.modal-description {
+  margin: 0 0 0.85rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
 .modal-content {
   display: grid;
   align-content: start;
@@ -835,6 +849,21 @@ dialog::backdrop {
 .modal-actions .btn {
   width: auto;
   min-width: 104px;
+}
+
+.modal-actions--duplicates {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.4fr) repeat(3, minmax(150px, 1fr));
+}
+
+.modal-actions--duplicates-no-delete {
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+}
+
+.modal-actions--duplicates .btn {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
 }
 
 /* --- Snackbars / Toasts Material Design 3 --- */
@@ -1033,6 +1062,10 @@ dialog::backdrop {
   .modal-actions {
     flex-direction: column-reverse;
     padding: 0.85rem 1.15rem 1.1rem;
+  }
+  .modal-actions--duplicates {
+    display: grid;
+    grid-template-columns: 1fr;
   }
   .modal-actions .btn {
     width: 100%;

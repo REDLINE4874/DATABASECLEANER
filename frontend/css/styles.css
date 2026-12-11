@@ -394,12 +394,6 @@ main > *,
   font-size: 1rem;
 }
 
-.empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.85rem;
-}
-
 .empty-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -637,8 +631,6 @@ body:has(#import-area:not([hidden]))::before {
 
 .dropzone.drag {
   background: color-mix(in srgb, var(--md-sys-color-primary) 12%, var(--md-sys-color-surface-container-high));
-  outline: 2px dashed var(--md-sys-color-primary);
-  outline-offset: -8px;
 }
 
 .dropzone #pick-btn {
@@ -725,12 +717,12 @@ body:has(#import-area:not([hidden]))::before {
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: 0.55rem 0 0;
+  padding: 0.55rem 0.65rem 0.35rem;
   overflow-x: auto;
   overflow-y: hidden;
   border: 0;
   border-radius: 0;
-  background: transparent;
+  background: var(--md-sys-color-surface-container-high);
   box-shadow: none;
   scrollbar-width: thin;
 }
@@ -754,12 +746,13 @@ body:has(#import-area:not([hidden]))::before {
   flex-direction: column;
   align-items: stretch;
   min-width: max-content;
-  padding: 0 0.35rem 0 0;
+  padding: 0.45rem 0.45rem 0.35rem;
+  border-radius: var(--radius-md);
+  background: var(--md-sys-color-surface-container);
   border-right: 0;
 }
 
 .operation-group:last-child {
-  padding-right: 0;
   border-right: 0;
 }
 
@@ -934,12 +927,6 @@ body:has(#import-area:not([hidden]))::before {
   .account-context {
     width: 100%;
     text-align: right;
-  }
-  .empty-actions {
-    flex-direction: column;
-  }
-  .empty-actions .btn {
-    width: 100%;
   }
 }
 
