@@ -206,15 +206,21 @@ export class TableView {
     probe.style.visibility = 'hidden';
     probe.style.whiteSpace = 'nowrap';
     document.body.append(probe);
-    if (context) context.font = getComputedStyle(probe).font;
+    const probeStyle = getComputedStyle(probe);
+    if (context) context.font = `${probeStyle.fontWeight} ${probeStyle.fontSize} ${probeStyle.fontFamily}`;
+    const letterSpacing = Number.parseFloat(probeStyle.letterSpacing) || 0;
+    const measure = value => context
+      ? context.measureText(value).width + Math.max(0, value.length - 1) * letterSpacing
+      : value.length * 8;
     probe.remove();
     return columns.map(column => {
-      let textWidth = context ? context.measureText(column.name).width : column.name.length * 8;
+      const headerWidth = measure(column.name);
+      let valueWidth = 0;
       for (const row of rows) {
         const value = String(row.v[column.index] ?? '');
-        textWidth = Math.max(textWidth, context ? context.measureText(value).width : value.length * 8);
+        valueWidth = Math.max(valueWidth, measure(value));
       }
-      return Math.min(380, Math.max(72, Math.ceil(textWidth + 20)));
+      return Math.max(72, Math.ceil(headerWidth + 48), Math.ceil(valueWidth + 20));
     });
   }
   pages() { return Math.max(1, Math.ceil(this.order.length / (this.pageSize || this.order.length || 1))); }

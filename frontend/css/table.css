@@ -108,9 +108,6 @@
   text-align: left;
   vertical-align: middle;
   white-space: nowrap;
-  max-width: 380px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .data-table th:last-child,
