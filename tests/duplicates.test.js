@@ -23,6 +23,26 @@ test('manual: conserva la fila elegida en cada grupo', () => {
   assert.deepEqual(rowsToRemove(groups, 'manual', manual).map(r => r.v[1]), ['x', 'z', 'q']);
   assert.deepEqual(rowsToRemove(groups, 'manual', new Map(Object.entries(manual))).map(r => r.v[1]), ['x', 'z', 'q']);
 });
+test('eliminar duplicados conserva la fila más completa y, en empate, la primera', () => {
+  const t = createTable({
+    name: 'completitud',
+    columns: createColumns(['id', 'nombre', 'correo', 'nota']),
+    rows: createRows([
+      ['1', '', '', ' '],
+      ['1', 'Ana', 'ana@example.test', ''],
+      ['1', 'Luis', '', ''],
+      ['2', 'Primero', '', ''],
+      ['2', '', 'segundo@example.test', ''],
+    ]),
+  });
+  const { groups } = findDuplicates(t, { cols: [0] });
+
+  assert.deepEqual(rowsToRemove(groups, 'most-complete').map(row => row.v), [
+    ['1', '', '', ' '],
+    ['1', 'Luis', '', ''],
+    ['2', '', 'segundo@example.test', ''],
+  ]);
+});
 test('vacíos e ignorar mayúsculas configurables', () => {
   const t = mk([['', ''], ['', ''], ['A', '1'], ['a', '1']]);
   assert.equal(findDuplicates(t, { ignoreEmpty: true }).groups.length, 0);

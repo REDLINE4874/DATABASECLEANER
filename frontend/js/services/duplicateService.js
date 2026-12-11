@@ -13,7 +13,7 @@ export function findDuplicates(table, { cols = [], ignoreCase = false, ignoreEmp
   return { groups, stats: { groups: groups.length, involved, excess: involved - groups.length } };
 }
 
-/** Filas a eliminar conservando la primera, la última o una elección manual por grupo. */
+/** Filas a eliminar según la fila que se debe conservar en cada grupo. */
 export const rowsToRemove = (groups, keep, manualSelections = null) => {
   if (keep === 'manual') {
     const manual = manualSelections instanceof Map
@@ -24,6 +24,17 @@ export const rowsToRemove = (groups, keep, manualSelections = null) => {
       const chosen = manual.get(index) ?? manual.get(String(index)) ?? group[0]?.id;
       const keepRow = group.find(r => String(r.id) === String(chosen)) || group[0];
       return group.filter(r => String(r.id) !== String(keepRow.id));
+    });
+  }
+  if (keep === 'most-complete') {
+    return groups.flatMap(group => {
+      if (!group.length) return [];
+      const countFilled = row => row.v.reduce(
+        (count, value) => count + (String(value ?? '').trim() === '' ? 0 : 1),
+        0,
+      );
+      const keepRow = group.reduce((best, row) => countFilled(row) > countFilled(best) ? row : best);
+      return group.filter(row => row.id !== keepRow.id);
     });
   }
   return groups.flatMap(g => (keep === 'last' ? g.slice(0, -1) : g.slice(1)));

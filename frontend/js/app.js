@@ -342,7 +342,7 @@ $('dup-btn').onclick = async () => {
     { label: 'Cancelar', value: false },
   ];
   actions.unshift({ label: 'Eliminar excedentes', value: 'delete', primary: true });
-  const choice = await openModal({ title: 'Duplicados encontrados', description: `${stats.groups.toLocaleString()} conjuntos con registros repetidos · ${stats.excess.toLocaleString()} registros excedentes.`,
+  const choice = await openModal({ title: 'Duplicados encontrados', description: `${stats.groups.toLocaleString()} conjuntos con registros repetidos · ${stats.excess.toLocaleString()} registros excedentes. Al eliminar, se conservará la fila con más campos completos; en empate, la primera.`,
     actions,
     actionsClass: 'modal-actions--duplicates',
     body: el('div') });
@@ -355,11 +355,11 @@ $('dup-btn').onclick = async () => {
     rec({ type: 'duplicates-table', params: p, dataset: t.id, affected: stats.involved,
       undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
   } else if (choice === 'delete') {
-    const rm = rowsToRemove(groups, 'first');
+    const rm = rowsToRemove(groups, 'most-complete');
     const ids = new Set(rm.map(r => r.id));
     const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
     dataStore.removeRows(ids, t.id);
-    rec({ type: 'delete-duplicates', params: { ...p, keep: 'first' }, dataset: t.id, affected: rm.length, destructive: true, undoable: true,
+    rec({ type: 'delete-duplicates', params: { ...p, keep: 'most-complete' }, dataset: t.id, affected: rm.length, destructive: true, undoable: true,
       undo: () => dataStore.restoreBase(snapshot, baseId) });
     notify('success', `${rm.length.toLocaleString()} registros duplicados eliminados de "${t.name}".`);
   }
