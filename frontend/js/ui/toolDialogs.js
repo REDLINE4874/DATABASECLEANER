@@ -69,9 +69,9 @@ export async function valueFilterDialog(table) {
   valuesPanel.append(list); selectionLayout.append(bulk, valuesPanel);
   body.append(top, info, selectionLayout, selectionActions); load();
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
-  const ok = await openModal({ title: 'Filtrar base', description: 'Los registros coincidentes se excluirán en una tabla nueva.',
+  const ok = await openModal({ title: 'Filtrar base', description: 'Los registros coincidentes se eliminarán de la hoja activa. El estado original queda disponible en Restaurar.',
     body,
-    actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar del resultado', value: true, primary: true }] });
+    actions: [{ label: 'Cancelar', value: false }, { label: 'Aplicar filtro', value: true, primary: true }] });
   listHeightObserver.disconnect();
   return ok ? { col: +colSel.value, values: new Set(selected) } : null;
 }

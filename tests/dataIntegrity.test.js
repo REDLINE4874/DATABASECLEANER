@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { dataStore } from '../frontend/js/core/dataStore.js';
 import { operationManager } from '../frontend/js/core/operationManager.js';
 import { createColumns, createRows, createTable } from '../frontend/js/core/dataModel.js';
+import { filterByValues } from '../frontend/js/services/filterService.js';
 
 const load = () => dataStore.load({ fileName: 'x.csv' }, createColumns(['a']), createRows([['1'], ['2'], ['3'], ['4']]));
 const ids = () => dataStore.getWorkTable().rows.map(r => r.v[0]);
@@ -50,6 +51,26 @@ test('al cerrar un resultado activo, sigue seleccionado otro resultado antes de 
 
   dataStore.closeTable(first.id);
   assert.equal(dataStore.getActive().id, work.id);
+});
+
+test('filtrar modifica la hoja activa sin crear otra y conserva el original para restaurar', () => {
+  dataStore.load({ fileName: 'libro.xlsx' }, createColumns(['principal']), createRows([['original']]), [
+    { name: 'Hoja 2', columns: createColumns(['id', 'nombre']), rows: createRows([['1', 'Ana'], ['2', 'Luis']]) },
+  ]);
+  const [work, sheet] = dataStore.getTables();
+  dataStore.setActive(sheet.id);
+
+  dataStore.setRows(filterByValues(sheet, 0, new Set(['2'])), sheet.id);
+
+  assert.deepEqual(dataStore.getTables().map(table => table.id), [work.id, sheet.id]);
+  assert.equal(dataStore.getActive().id, sheet.id);
+  assert.deepEqual(dataStore.getActive().rows.map(row => row.v), [['1', 'Ana']]);
+  assert.deepEqual(dataStore.getTableOriginal(sheet.id).rows.map(row => row.v), [['1', 'Ana'], ['2', 'Luis']]);
+
+  dataStore.restoreOriginal(sheet.id);
+  assert.deepEqual(dataStore.getTables().map(table => table.id), [work.id, sheet.id]);
+  assert.deepEqual(dataStore.getActive().rows.map(row => row.v), [['1', 'Ana'], ['2', 'Luis']]);
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v), [['original']]);
 });
 
 test('las tablas de resultados tienen filas y columnas independientes y se pueden combinar', () => {

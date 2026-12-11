@@ -295,20 +295,20 @@ $('shuffle-btn').onclick = () => {
   notify('success', `Se aleatorizó el orden de ${affected.toLocaleString()} registros en "${t.name}".`);
 };
 
-// ---- Herramientas (Fase 3): cada resultado crea una pestaña; la tabla de trabajo no cambia ----
-const counters = { dup: 0 };
+// ---- Herramientas: los resultados modifican la hoja activa y el original queda para restaurar ----
 $('filter-btn').onclick = async () => {
   const t = dataStore.getActive(), p = await valueFilterDialog(t);
   if (!p) return;
-  if (!p.values.size) return notify('warning', 'Marca al menos un valor para eliminar del resultado.');
+  if (!p.values.size) return notify('warning', 'Marca al menos un valor para eliminarlo de la hoja activa.');
   const rows = filterByValues(t, p.col, p.values);
+  const removed = t.rows.length - rows.length;
+  if (!removed) return notify('info', 'No hay registros con los valores seleccionados; la hoja no cambió.');
   const first = [...p.values][0], what = p.values.size > 1 ? `${p.values.size} valores` : (first === '' ? '(vacío)' : first);
-  const name = `Sin ${t.columns[p.col].name}: ${what}`.slice(0, 40);
   const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
-  dataStore.addTable(createTable({ name: `${name} (${rows.length.toLocaleString()})`, kind: 'table', columns: t.columns, rows }));
-  rec({ type: 'filter-exclude-values', params: { column: t.columns[p.col].name, values: [...p.values] }, dataset: t.id, affected: rows.length,
-    undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
-  notify('success', `Se creó una pestaña con ${rows.length.toLocaleString()} registros, excluyendo los valores seleccionados. La tabla seleccionada no cambió.`);
+  dataStore.setRows(rows, t.id);
+  rec({ type: 'filter-exclude-values', params: { column: t.columns[p.col].name, values: [...p.values] }, dataset: t.id, affected: removed,
+    destructive: true, undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
+  notify('success', `Se quitaron ${removed.toLocaleString()} registros (${what}) de "${t.name}". El original sigue disponible en Restaurar.`);
 };
 $('phone-prefix-btn').onclick = async () => {
   const t = dataStore.getActive(), p = await phonePrefixDialog(t);
@@ -337,23 +337,28 @@ $('dup-btn').onclick = async () => {
   updateDuplicateStat();
   if (!groups.length) return notify('info', 'No se encontraron duplicados con esos criterios.');
   const actions = [
-    { label: 'Crear tabla de duplicados', value: 'table' },
+    { label: 'Conservar solo registros repetidos', value: 'keep' },
     { label: 'Resaltar en la tabla', value: 'highlight' },
     { label: 'Cancelar', value: false },
   ];
   actions.unshift({ label: 'Eliminar excedentes', value: 'delete', primary: true });
-  const choice = await openModal({ title: 'Duplicados encontrados', description: `${stats.groups.toLocaleString()} conjuntos con registros repetidos · ${stats.excess.toLocaleString()} registros excedentes. Al eliminar, se conservará la fila con más campos completos; en empate, la primera.`,
+  const choice = await openModal({ title: 'Duplicados encontrados', description: `${stats.groups.toLocaleString()} conjuntos con registros repetidos · ${stats.excess.toLocaleString()} registros excedentes. Los cambios se aplican a "${t.name}"; su estado original queda disponible en Restaurar. Al eliminar excedentes, se conserva la fila con más campos completos; en empate, la primera.`,
     actions,
     actionsClass: 'modal-actions--duplicates',
     body: el('div') });
   if (choice === 'highlight') {
     tableView.highlight = new Set(groups.flat().map(r => r.id)); tableView.render();
     notify('info', `${stats.involved.toLocaleString()} registros duplicados marcados con ● en la tabla (se quitan al cambiar de pestaña o de datos).`);
-  } else if (choice === 'table') {
+  } else if (choice === 'keep') {
+    const duplicateIds = new Set(groups.flat().map(row => row.id));
+    const rows = t.rows.filter(row => duplicateIds.has(row.id));
+    const removed = t.rows.length - rows.length;
+    if (!removed) return notify('info', 'Todos los registros pertenecen a grupos repetidos; la hoja no cambió.');
     const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
-    dataStore.addTable(createTable({ name: `Duplicados ${++counters.dup} (${stats.involved.toLocaleString()})`, kind: 'table', columns: t.columns, rows: groups.flat() }));
-    rec({ type: 'duplicates-table', params: p, dataset: t.id, affected: stats.involved,
-      undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
+    dataStore.setRows(rows, t.id);
+    rec({ type: 'keep-duplicates', params: p, dataset: t.id, affected: removed, destructive: true, undoable: true,
+      undo: () => dataStore.restoreBase(snapshot, baseId) });
+    notify('success', `Se conservaron ${rows.length.toLocaleString()} registros repetidos en "${t.name}" y se quitaron ${removed.toLocaleString()} registros sin repetir. El original sigue disponible en Restaurar.`);
   } else if (choice === 'delete') {
     const rm = rowsToRemove(groups, 'most-complete');
     const ids = new Set(rm.map(r => r.id));
@@ -504,7 +509,7 @@ $('restore-btn').onclick = async () => {
     undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `"${t.name}" se restauró a su estado original.`);
 };
-const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'delete-duplicates': 'Eliminación de duplicados', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
+const OP_NAMES = { import: 'Importación', filter: 'Filtro', 'duplicates-table': 'Tabla de duplicados', 'keep-duplicates': 'Conservar registros repetidos', 'delete-duplicates': 'Eliminación de duplicados', export: 'Exportación', restore: 'Restauración', merge: 'Combinación de archivos', 'delete-columns': 'Eliminación de columnas', 'columns-view': 'Vista de columnas' };
 OP_NAMES.shuffle = 'Aleatorización de registros';
 OP_NAMES['filter-exclude-values'] = 'Filtro por valores excluidos';
 OP_NAMES['remove-phone-prefix'] = 'Limpieza de prefijo celular';
