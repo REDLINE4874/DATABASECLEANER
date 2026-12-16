@@ -23,6 +23,11 @@ jobs:
       - name: Configurar Rust estable
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cachear dependencias y compilaciones de Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
       - name: Instalar dependencias
         run: npm ci
 
