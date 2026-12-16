@@ -114,6 +114,94 @@ test('reutiliza estadísticas mientras la tabla no cambia y las invalida al edit
   const updatedStats = dataStore.getTableStats(table.id);
   assert.notStrictEqual(updatedStats, initialStats);
   assert.deepEqual(updatedStats, { rows: 4, columns: 1, cells: 4, empty: 0, completeness: 100 });
+
+  dataStore.setCell(table.rows[1].id, 0, '', table.id);
+  assert.deepEqual(dataStore.getTableStats(table.id), {
+    rows: 4, columns: 1, cells: 4, empty: 1, completeness: 75,
+  });
+});
+
+test('mantiene estadísticas correctas al quitar filas sin volver a contar las celdas restantes', () => {
+  dataStore.load({ fileName: 'stats.csv' }, createColumns(['a', 'b']), createRows([
+    ['1', ''], ['2', 'x'], ['', 'y'],
+  ]));
+  const table = dataStore.getWorkTable();
+  const previousStats = dataStore.getTableStats(table.id);
+  const removed = dataStore.removeRows(new Set([table.rows[0].id]));
+
+  assert.equal(removed.length, 1);
+  assert.notStrictEqual(dataStore.getTableStats(table.id), previousStats);
+  assert.deepEqual(dataStore.getTableStats(table.id), {
+    rows: 2, columns: 2, cells: 4, empty: 1, completeness: 75,
+  });
+});
+
+test('mantiene estadísticas correctas al filtrar valores con una partición de filas', () => {
+  dataStore.load({ fileName: 'filter-stats.csv' }, createColumns(['a', 'b']), createRows([
+    ['1', ''], ['2', 'x'], ['', 'y'],
+  ]));
+  const table = dataStore.getWorkTable();
+  const previousStats = dataStore.getTableStats(table.id);
+  const removedRows = [table.rows[0]];
+  dataStore.setRows(table.rows.slice(1), table.id, { removedRows });
+
+  assert.notStrictEqual(dataStore.getTableStats(table.id), previousStats);
+  assert.deepEqual(dataStore.getTableStats(table.id), {
+    rows: 2, columns: 2, cells: 4, empty: 1, completeness: 75,
+  });
+});
+
+test('el filtro puede transferir la propiedad de las filas y actualizar estadísticas sin copiar filas eliminadas', () => {
+  dataStore.load({ fileName: 'filter-owned.csv' }, createColumns(['a', 'b']), createRows([
+    ['1', ''], ['2', 'x'], ['', 'y'],
+  ]));
+  const table = dataStore.getWorkTable();
+  const kept = table.rows.slice(1);
+  dataStore.setRows(kept, table.id, {
+    removedEmptyCells: 1,
+    copyRows: false,
+  });
+
+  assert.strictEqual(dataStore.getWorkTable().rows, kept);
+  assert.deepEqual(dataStore.getTableStats(table.id), {
+    rows: 2, columns: 2, cells: 4, empty: 1, completeness: 75,
+  });
+});
+
+test('el filtro rechaza aplicar resultados a una tabla que cambió durante el cálculo', () => {
+  dataStore.load({ fileName: 'stale-filter.csv' }, createColumns(['a']), createRows([['1'], ['2']]));
+  const table = dataStore.getWorkTable();
+  dataStore.setCell(table.rows[0].id, 0, 'updated', table.id);
+
+  assert.throws(() => dataStore.setRows([], table.id, {
+    baseId: dataStore.getCurrentBaseId(),
+    expectedTable: table,
+    removedEmptyCells: 0,
+    copyRows: false,
+  }), /La tabla cambió durante la operación/);
+  assert.deepEqual(dataStore.getWorkTable().rows.map(row => row.v[0]), ['updated', '2']);
+});
+
+test('eliminar columnas de forma asíncrona conserva filas, vista y estadísticas', async () => {
+  dataStore.load({
+    fileName: 'delete-columns.csv',
+    headerValues: ['a', 'b', 'c'],
+  }, createColumns(['a', 'b', 'c']), createRows([
+    ['1', '', 'x'],
+    ['2', 'y', ''],
+  ]));
+  const table = dataStore.getWorkTable();
+  dataStore.setView(table.id, [table.columns[2], table.columns[0]]);
+
+  await dataStore.deleteColumnsAsync(new Set([1]), table.id);
+
+  const result = dataStore.getWorkTable();
+  assert.deepEqual(result.columns.map(column => [column.index, column.name]), [[0, 'a'], [1, 'c']]);
+  assert.deepEqual(result.rows.map(row => row.v), [['1', 'x'], ['2', '']]);
+  assert.deepEqual(result.view.map(column => [column.index, column.name]), [[1, 'c'], [0, 'a']]);
+  assert.deepEqual(dataStore.getTableStats(table.id), {
+    rows: 2, columns: 2, cells: 4, empty: 1, completeness: 75,
+  });
 });
 
 test('varias bases a la vez: cambiar de base y deshacer en la base correcta', () => {

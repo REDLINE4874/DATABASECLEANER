@@ -4,18 +4,19 @@ import { parseFile, buildDataset, buildDatasetAsync, releaseParsedFile } from '.
 import { TableView, buildTableEl } from './ui/tableView.js';
 import { openModal } from './ui/modalManager.js';
 import { createTable, createColumns, createRows } from './core/dataModel.js';
-import { filterByValues } from './services/filterService.js';
-import { findDuplicates, rowsToRemove } from './services/duplicateService.js';
+import { partitionByValuesAsync } from './services/filterService.js';
+import { DUPLICATE_WORKER_THRESHOLD, findDuplicatesAsync, rowsToRemove } from './services/duplicateService.js';
 import { columnsDialog, concatenateColumnsDialog } from './ui/toolDialogs.js';
 import { mergeDialog } from './ui/mergeDialog.js';
 import { renderTabs } from './ui/tabManager.js';
-import { toCsv, toXlsx, toXlsxSheets, saveFile } from './services/csvExportService.js';
+import { toCsvBlob, toXlsx, toXlsxSheets, saveFile } from './services/csvExportService.js';
 import { visibleColumns } from './services/columnService.js';
-import { valueFilterDialog, duplicateDialog, exportDialog, phonePrefixDialog, stripFirstTwoDigits } from './ui/toolDialogs.js';
+import { valueFilterDialog, duplicateDialog, exportDialog, phonePrefixDialog } from './ui/toolDialogs.js';
 import { notify } from './ui/notificationManager.js';
 import './ui/customControls.js';
 
 const $ = id => document.getElementById(id);
+const LARGE_DATASET_THRESHOLD = 20000;
 const rec = op => operationManager.record({ baseId: dataStore.getCurrentBaseId(), base: dataStore.getMeta()?.fileName, ...op });
 const snapshotCurrentBase = () => dataStore.snapshotBase(dataStore.getCurrentBaseId());
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -46,6 +47,7 @@ const DELIMS = [['', 'Detectar automáticamente'], [',', 'Coma ( , )'], [';', 'P
 const delimName = d => (DELIMS.find(x => x[0] === d) || [d, d === 'varios' ? 'varios archivos' : `"${d}"`])[1].replace('Detectar automáticamente', 'automático');
 const tableView = new TableView($('table-root'));
 tableView.render();
+tableView.onError = error => notify('error', `No se pudo ordenar la tabla: ${error.message || error}`);
 tableView.onEdit = (rowId, columnIndex, value, previous) => {
   const table = dataStore.getActive();
   const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
@@ -318,33 +320,54 @@ $('delete-selected-btn').onclick = async () => {
 
 // ---- Herramientas: los resultados modifican la hoja activa y el original queda para restaurar ----
 $('filter-btn').onclick = async () => {
-  const t = dataStore.getActive(), p = await valueFilterDialog(t);
+  const t = dataStore.getActive();
+  let p;
+  try {
+    p = await valueFilterDialog(t);
+  } catch (error) {
+    return notify('error', `No se pudieron preparar los valores del filtro: ${error.message || error}`);
+  }
   if (!p) return;
   if (!p.values.size) return notify('warning', 'Marca al menos un valor para eliminarlo de la hoja activa.');
-  const rows = filterByValues(t, p.col, p.values);
-  const removed = t.rows.length - rows.length;
+  const baseId = dataStore.getCurrentBaseId(), baseName = dataStore.getMeta()?.fileName;
+  const snapshot = dataStore.snapshotBase(baseId);
+  if (t.rows.length >= LARGE_DATASET_THRESHOLD) notify('info', `Aplicando filtro a ${t.rows.length.toLocaleString()} registros…`);
+  let partition;
+  try {
+    partition = await partitionByValuesAsync(t, p.col, p.values);
+  } catch (error) {
+    return notify('error', `No se pudo aplicar el filtro: ${error.message || error}`);
+  }
+  const { kept, removedCount, removedEmptyCells } = partition;
+  const removed = removedCount;
   if (!removed) return notify('info', 'No hay registros con los valores seleccionados; la hoja no cambió.');
   const first = [...p.values][0], what = p.values.size > 1 ? `${p.values.size} valores` : (first === '' ? '(vacío)' : first);
-  const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
-  dataStore.setRows(rows, t.id);
-  rec({ type: 'filter-exclude-values', params: { column: t.columns[p.col].name, values: [...p.values] }, dataset: t.id, affected: removed,
+  try {
+    dataStore.setRows(kept, t.id, {
+      baseId, expectedTable: t, removedEmptyCells, copyRows: false,
+    });
+  } catch (error) {
+    return notify('warning', `La tabla cambió mientras se aplicaba el filtro. Vuelve a intentarlo. (${error.message || error})`);
+  }
+  rec({ baseId, base: baseName, type: 'filter-exclude-values', params: { column: t.columns[p.col].name, values: [...p.values] }, dataset: t.id, affected: removed,
     destructive: true, undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `Se quitaron ${removed.toLocaleString()} registros (${what}) de "${t.name}". El original sigue disponible en Restaurar.`);
 };
 $('phone-prefix-btn').onclick = async () => {
   const t = dataStore.getActive(), p = await phonePrefixDialog(t);
   if (!p) return;
-  let affected = 0;
-  const rows = t.rows.map(row => {
-    const value = row.v[p.col], cleaned = stripFirstTwoDigits(value);
-    if (cleaned === value) return row;
-    affected++;
-    const values = row.v.slice(); values[p.col] = cleaned;
+  const affected = p.changes.indexes.length;
+  if (!affected) return notify('info', 'No hay valores con más de 10 dígitos en esa columna.');
+  let changeIndex = 0;
+  const rows = t.rows.map((row, index) => {
+    if (p.changes.indexes[changeIndex] !== index) return row;
+    const value = p.changes.values[changeIndex];
+    changeIndex++;
+    const values = row.v.slice(); values[p.col] = value;
     return { ...row, v: values };
   });
-  if (!affected) return notify('info', 'No hay valores con más de 10 dígitos en esa columna.');
   const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
-  dataStore.setRows(rows, t.id);
+  dataStore.setRows(rows, t.id, { stats: dataStore.getTableStats(t.id) });
   rec({ type: 'remove-phone-prefix', params: { column: t.columns[p.col].name, digitsRemoved: 2, onlyWhenLongerThan: 10 }, dataset: t.id, affected,
     destructive: true, undoable: true, undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `Se quitaron los primeros 2 dígitos de ${affected.toLocaleString()} registros en "${t.name}".`);
@@ -352,7 +375,16 @@ $('phone-prefix-btn').onclick = async () => {
 $('dup-btn').onclick = async () => {
   const t = dataStore.getActive(), p = await duplicateDialog(t.columns);
   if (!p) return;
-  const { groups, stats } = findDuplicates(t, p);
+  let result;
+  try {
+    if (t.rows.length >= DUPLICATE_WORKER_THRESHOLD && typeof Worker !== 'undefined') {
+      notify('info', `Buscando duplicados en ${t.rows.length.toLocaleString()} registros…`);
+    }
+    result = await findDuplicatesAsync(t, p);
+  } catch (error) {
+    return notify('error', `No se pudieron analizar los duplicados: ${error.message || error}`);
+  }
+  const { groups, stats } = result;
   duplicateCount = stats.involved;
   duplicateBaseId = dataStore.getCurrentBaseId();
   updateDuplicateStat();
@@ -473,7 +505,7 @@ $('export-btn').onclick = async () => {
         }
         const blob = p.format === 'xlsx'
           ? await toXlsx(sheet.columns, sheet.rows, { header: p.header, sheetName: sheet.table.name })
-          : new Blob([toCsv(sheet.columns, sheet.rows, p)], { type: 'text/csv;charset=utf-8' });
+          : await toCsvBlob(sheet.columns, sheet.rows, p);
         await saveFile(blob, filename, fileHandle);
         savedCount++;
         rec({
@@ -514,7 +546,7 @@ $('export-btn').onclick = async () => {
   try {
     const blob = p.format === 'xlsx'
       ? await toXlsx(p.columns, t.rows, { header: p.header, sheetName: t.name })
-      : new Blob([toCsv(p.columns, t.rows, p)], { type: 'text/csv;charset=utf-8' });
+      : await toCsvBlob(p.columns, t.rows, p);
     await saveFile(blob, filename, fileHandle);
   } catch (e) { return notify('error', `No se pudo generar o guardar el archivo: ${e.message || e}`); }
   rec({ type: 'export', params: { table: t.name, fileName: filename, format: p.format, delimiter: p.delimiter }, dataset: t.id ?? 'original', affected: t.rows.length });
@@ -569,9 +601,15 @@ $('cols-btn').onclick = async () => {
     actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar', value: true, primary: true }],
     body: el('p', null, names) });
   if (!ok) return notify('info', 'Eliminación cancelada. No se modificó ningún dato.');
-  const baseId = dataStore.getCurrentBaseId(), snapshot = snapshotCurrentBase();
-  dataStore.deleteColumns(new Set(p.remove.map(c => c.index)), t.id);
-  rec({ type: 'delete-columns', params: { columns: names }, dataset: t.id, affected: p.remove.length, destructive: true, undoable: true,
+  const baseId = dataStore.getCurrentBaseId(), baseName = dataStore.getMeta()?.fileName;
+  const snapshot = dataStore.snapshotBase(baseId);
+  if (t.rows.length >= LARGE_DATASET_THRESHOLD) notify('info', `Quitando columnas de ${t.rows.length.toLocaleString()} registros…`);
+  try {
+    await dataStore.deleteColumnsAsync(new Set(p.remove.map(c => c.index)), t.id);
+  } catch (error) {
+    return notify('error', `No se pudieron eliminar las columnas: ${error.message || error}`);
+  }
+  rec({ baseId, base: baseName, type: 'delete-columns', params: { columns: names }, dataset: t.id, affected: p.remove.length, destructive: true, undoable: true,
     undo: () => dataStore.restoreBase(snapshot, baseId) });
   notify('success', `${p.remove.length} columna(s) eliminada(s). Quedan ${t.columns.length - p.remove.length}.`);
 };

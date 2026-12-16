@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findDuplicates, rowsToRemove } from '../frontend/js/services/duplicateService.js';
+import { findDuplicateIndexes, findDuplicates, findDuplicatesAsync, rowsToRemove } from '../frontend/js/services/duplicateService.js';
 import { createColumns, createRows, createTable } from '../frontend/js/core/dataModel.js';
 
 const mk = rows => createTable({ name: 't', columns: createColumns(['a', 'b']), rows: createRows(rows) });
@@ -8,6 +8,11 @@ const mk = rows => createTable({ name: 't', columns: createColumns(['a', 'b']), 
 test('sin colisiones por separadores en los datos', () => {
   const r = findDuplicates(mk([['a|b', 'c'], ['a', 'b|c']]));
   assert.equal(r.groups.length, 0);
+});
+test('el análisis de duplicados no crea grupos para registros únicos', () => {
+  const values = Array.from({ length: 10000 }, (_, index) => [`id-${index}`]);
+  const result = findDuplicateIndexes(values);
+  assert.deepEqual(result, { groups: [], stats: { groups: 0, involved: 0, excess: 0 } });
 });
 test('estadísticas, conservar primero/último y conservar ids', () => {
   const t = mk([['1', 'x'], ['2', 'y'], ['1', 'z'], ['1', 'w'], ['2', 'q']]);
@@ -56,4 +61,10 @@ test('vacíos e ignorar mayúsculas configurables', () => {
   assert.equal(findDuplicates(t, { ignoreEmpty: true }).groups.length, 0);
   assert.equal(findDuplicates(t, { ignoreEmpty: false }).groups.length, 1);
   assert.equal(findDuplicates(t, { ignoreCase: true }).groups.length, 1);
+});
+test('el análisis asíncrono conserva el resultado cuando no hay Web Workers', async () => {
+  const table = mk([['A', '1'], ['a', '2'], ['B', '3']]);
+  const result = await findDuplicatesAsync(table, { cols: [0], ignoreCase: true });
+  assert.deepEqual(result.groups.map(group => group.map(row => row.v[1])), [['1', '2']]);
+  assert.deepEqual(result.stats, { groups: 1, involved: 2, excess: 1 });
 });

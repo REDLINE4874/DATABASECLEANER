@@ -1,6 +1,7 @@
 // Estado central con varias bases cargadas a la vez. `state` apunta a la base activa; cada base
 // conserva sus propios datos originales, de trabajo y pestañas de resultados.
 import { createColumns, createRows, createTable, computeStats, uniqueHeaders } from './dataModel.js';
+import { mapInChunks } from '../services/taskScheduler.js';
 
 const bases = [], listeners = new Set();
 const statsCache = new WeakMap();
@@ -10,6 +11,32 @@ const getCachedStats = table => {
   if (!statsCache.has(table)) statsCache.set(table, computeStats(table));
   return statsCache.get(table);
 };
+const statsFor = (rows, columns, empty) => {
+  const cells = rows * columns;
+  return { rows, columns, cells, empty, completeness: cells ? (1 - empty / cells) * 100 : 100 };
+};
+const countEmptyCells = rows => {
+  let empty = 0;
+  for (const row of rows) for (const value of row.v) if (value === '') empty++;
+  return empty;
+};
+const columnDeletion = (table, indexesToDelete) => {
+  const keep = table.columns.filter(column => !indexesToDelete.has(column.index));
+  const columns = keep.map((column, index) => ({ index, name: column.name }));
+  const columnsByOriginalIndex = new Map(keep.map((column, index) => [column.index, columns[index]]));
+  return {
+    keep,
+    columns,
+    columnsByOriginalIndex,
+    headerValues: table.hasHeader && table.headerValues
+      ? keep.map(column => table.headerValues[column.index] ?? '')
+      : table.headerValues,
+    view: table.view
+      ? table.view.filter(column => !indexesToDelete.has(column.index))
+        .map(column => columnsByOriginalIndex.get(column.index))
+      : null,
+  };
+};
 const snapshotTable = table => Object.freeze({
   columns: table.columns,
   rows: Object.freeze(table.rows.slice()),
@@ -17,14 +44,16 @@ const snapshotTable = table => Object.freeze({
   headerValues: table.headerValues ? Object.freeze(table.headerValues.slice()) : null,
 });
 const getTable = (base, id) => id === base.work.id ? base.work : base.tables.find(table => table.id === id);
-const updateTable = (base, id, update) => {
+const updateTable = (base, id, update, stats = null) => {
   if (base.work.id === id) {
     base.work = update(base.work);
-    base.stats = null;
+    base.stats = stats;
+    if (stats) statsCache.set(base.work, stats);
   } else {
     const index = base.tables.findIndex(table => table.id === id);
     if (index < 0) throw new Error(`No se encontró la tabla seleccionada: ${id}`);
     base.tables[index] = update(base.tables[index]);
+    if (stats) statsCache.set(base.tables[index], stats);
   }
   emit();
 };
@@ -112,7 +141,15 @@ export const dataStore = {
     return createColumns(uniqueHeaders(table.rows[0].v).names);
   },
   getWorkTable: () => state?.work,
-  getStats() { return state ? (state.stats ||= getCachedStats(state.work)) : null; },
+  getStats() {
+    if (!state) return null;
+    if (state.stats) {
+      if (!statsCache.has(state.work)) statsCache.set(state.work, state.stats);
+      return state.stats;
+    }
+    state.stats = getCachedStats(state.work);
+    return state.stats;
+  },
   getTableStats(id = state.activeId) {
     const table = getTable(state, id);
     if (!table) throw new Error(`No se encontró la tabla seleccionada: ${id}`);
@@ -146,7 +183,9 @@ export const dataStore = {
     if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
     const removed = [], kept = [];
     for (const r of table.rows) (ids.has(r.id) ? removed : kept).push(r);
-    updateTable(state, tableId, current => ({ ...current, rows: kept }));
+    const previousStats = getCachedStats(table);
+    const nextStats = statsFor(kept.length, table.columns.length, previousStats.empty - countEmptyCells(removed));
+    updateTable(state, tableId, current => ({ ...current, rows: kept }), nextStats);
     return removed;
   },
   /** Mezcla aleatoriamente las filas de la tabla indicada y devuelve el orden anterior. */
@@ -159,12 +198,28 @@ export const dataStore = {
       const j = Math.floor(Math.random() * (i + 1));
       [rows[i], rows[j]] = [rows[j], rows[i]];
     }
-    updateTable(state, tableId, current => ({ ...current, rows }));
+    updateTable(state, tableId, current => ({ ...current, rows }), getCachedStats(table));
     return previous;
   },
   /** Restaura las filas guardadas por una operación reversible. */
-  setRows(rows, tableId = state.activeId) {
-    updateTable(state, tableId, current => ({ ...current, rows: rows.slice() }));
+  setRows(rows, tableId = state.activeId, {
+    removedRows = null, removedEmptyCells = null, stats = null, copyRows = true,
+    baseId = state?.id, expectedTable = null,
+  } = {}) {
+    const base = bases.find(item => item.id === baseId);
+    if (!base) throw new Error(`No se encontró la base seleccionada: ${baseId}`);
+    const table = getTable(base, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    if (expectedTable && table !== expectedTable) throw new Error('La tabla cambió durante la operación.');
+    let nextStats = stats;
+    if (!nextStats && removedEmptyCells !== null) {
+      const previousStats = getCachedStats(table);
+      nextStats = statsFor(rows.length, table.columns.length, previousStats.empty - removedEmptyCells);
+    } else if (!nextStats && removedRows) {
+      const previousStats = getCachedStats(table);
+      nextStats = statsFor(rows.length, table.columns.length, previousStats.empty - countEmptyCells(removedRows));
+    }
+    updateTable(base, tableId, current => ({ ...current, rows: copyRows ? rows.slice() : rows }), nextStats);
   },
   setCell(rowId, columnIndex, value, tableId = state.activeId) {
     const table = getTable(state, tableId);
@@ -172,17 +227,24 @@ export const dataStore = {
     if (!table.columns.some(column => column.index === columnIndex)) {
       throw new RangeError(`No se encontró la columna seleccionada: ${columnIndex}`);
     }
-    let found = false;
+    const newValue = String(value);
+    let found = false, oldValue;
     const rows = table.rows.map(item => {
       if (String(item.id) !== String(rowId)) return item;
       found = true;
-      return { ...item, v: item.v.map((currentValue, index) => index === columnIndex ? String(value) : currentValue) };
+      oldValue = item.v[columnIndex];
+      return { ...item, v: item.v.map((currentValue, index) => index === columnIndex ? newValue : currentValue) };
     });
     if (!found) throw new Error(`No se encontró el registro seleccionado: ${rowId}`);
+    const previousStats = statsCache.get(table);
+    const nextStats = previousStats
+      ? statsFor(table.rows.length, table.columns.length,
+        previousStats.empty + (newValue === '' ? 1 : 0) - (oldValue === '' ? 1 : 0))
+      : null;
     updateTable(state, tableId, current => ({
       ...current,
       rows,
-    }));
+    }), nextStats);
   },
   renameColumn(columnIndex, name, tableId = state.activeId) {
     const table = getTable(state, tableId);
@@ -199,7 +261,7 @@ export const dataStore = {
       view: current.view
         ? current.view.map(item => item.index === columnIndex ? { ...item, name: value } : item)
         : current.view,
-    }));
+    }), statsCache.get(table));
   },
   setHeaderMode(tableId, hasHeader) {
     if (typeof hasHeader !== 'boolean') throw new TypeError('La opción de encabezados debe ser booleana.');
@@ -255,18 +317,42 @@ export const dataStore = {
   deleteColumns(idxs, tableId = state.activeId) {
     const table = getTable(state, tableId);
     if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
-    const keep = table.columns.filter(c => !idxs.has(c.index));
-    const map = new Map(keep.map((c, i) => [c.index, { index: i, name: c.name }]));
-    const rows = table.rows.map(r => ({ id: r.id, v: keep.map(c => r.v[c.index]) }));
+    const { keep, columns, headerValues, view } = columnDeletion(table, idxs);
+    let empty = 0;
+    const rows = table.rows.map(row => {
+      const values = keep.map(column => row.v[column.index]);
+      for (const value of values) if (value === '') empty++;
+      return { id: row.id, v: values };
+    });
     updateTable(state, tableId, current => ({
       ...current,
-      columns: [...map.values()],
+      columns,
       rows,
-      headerValues: current.hasHeader && current.headerValues
-        ? keep.map(column => current.headerValues[column.index] ?? '')
-        : current.headerValues,
-      view: current.view ? current.view.filter(c => !idxs.has(c.index)).map(c => map.get(c.index)) : null,
-    }));
+      headerValues,
+      view,
+    }), statsFor(rows.length, columns.length, empty));
+  },
+  async deleteColumnsAsync(idxs, tableId = state.activeId) {
+    const base = state;
+    const table = getTable(base, tableId);
+    if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
+    const { keep, columns, headerValues, view } = columnDeletion(table, idxs);
+    let empty = 0;
+    const rows = await mapInChunks(table.rows, row => {
+      const values = keep.map(column => row.v[column.index]);
+      for (const value of values) if (value === '') empty++;
+      return { id: row.id, v: values };
+    });
+    if (!bases.includes(base) || getTable(base, tableId) !== table) {
+      throw new Error('La tabla cambió durante la operación.');
+    }
+    updateTable(base, tableId, current => ({
+      ...current,
+      columns,
+      rows,
+      headerValues,
+      view,
+    }), statsFor(rows.length, columns.length, empty));
   },
   /** Une las columnas seleccionadas en la primera, sin modificar los datos originales. */
   concatenateColumns(idxs, separator = ' ') {

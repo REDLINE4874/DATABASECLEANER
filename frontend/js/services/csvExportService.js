@@ -1,7 +1,10 @@
 import { loadXlsx } from '../scriptLoader.js';
+import { yieldToMain } from './taskScheduler.js';
 
 const needsQuotes = (v, d) => /["\r\n]/.test(v) || v.includes(d) || /^\s|\s$/.test(v);
 const field = (v, d) => (needsQuotes(v, d) ? `"${v.replace(/"/g, '""')}"` : v);
+const CSV_CHUNK_ROWS = 1000;
+const CSV_YIELD_BUDGET = 40;
 
 /** Serializa tal cual: no convierte tipos ni escapa fórmulas, así que `0012` se exporta como `0012`. */
 export function toCsv(columns, rows, { delimiter = ',', header = true, bom = false } = {}) {
@@ -9,6 +12,28 @@ export function toCsv(columns, rows, { delimiter = ',', header = true, bom = fal
   if (header) lines.push(columns.map(c => field(c.name, delimiter)).join(delimiter));
   for (const r of rows) lines.push(columns.map(c => field(r.v[c.index] ?? '', delimiter)).join(delimiter));
   return (bom ? '\ufeff' : '') + lines.join('\r\n') + (lines.length ? '\r\n' : '');
+}
+
+export async function toCsvBlob(columns, rows, { delimiter = ',', header = true, bom = false } = {}) {
+  const chunks = [];
+  if (bom) chunks.push('\ufeff');
+  if (header) chunks.push(`${columns.map(column => field(column.name, delimiter)).join(delimiter)}\r\n`);
+
+  let lines = [], deadline = performance.now() + CSV_YIELD_BUDGET;
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
+    lines.push(columns.map(column => field(row.v[column.index] ?? '', delimiter)).join(delimiter));
+    if (lines.length === CSV_CHUNK_ROWS || index === rows.length - 1) {
+      chunks.push(`${lines.join('\r\n')}\r\n`);
+      lines = [];
+    }
+    if ((index & 63) === 0 && performance.now() >= deadline) {
+      await yieldToMain();
+      deadline = performance.now() + CSV_YIELD_BUDGET;
+    }
+  }
+
+  return new Blob(chunks, { type: 'text/csv;charset=utf-8' });
 }
 
 /** Genera un libro Excel real con varias hojas y mantiene los valores como texto. */

@@ -1,7 +1,8 @@
 import { openModal } from './modalManager.js';
 import { dialogOrder, visibleColumns } from '../services/columnService.js';
-import { distinctValues } from '../services/filterService.js';
+import { distinctValuesAsync } from '../services/filterService.js';
 import { createColumns, uniqueHeaders } from '../core/dataModel.js';
+import { yieldToMain } from '../services/taskScheduler.js';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const sel = pairs => { const s = el('select'); pairs.forEach(([v, t]) => s.append(new Option(t, v))); return s; };
 const check = (label, on) => { const l = el('label'); const c = el('input'); c.type = 'checkbox'; c.checked = on; l.append(c, ' ' + label); return [l, c]; };
@@ -31,7 +32,7 @@ export async function valueFilterDialog(table) {
   const bulkInputGroup = el('div', 'bulk-match-input'); bulkInputGroup.append(bulkLabel, bulkButton);
   const bulk = el('div', 'bulk-match'); bulk.append(suggestions, bulkInputGroup, bulkStatus);
   const selectionLayout = el('div', 'filter-selection-layout'), valuesPanel = el('div', 'selection-list-panel');
-  let values = [], shown = [];
+  let values = [], shown = [], loadToken = 0, pendingLoad = Promise.resolve(), loadError = null;
   const label = v => (v === '' ? '(vacío)' : v);
   const status = () => { info.textContent = `${values.length.toLocaleString()} valores distintos · ${selected.size.toLocaleString()} seleccionados` + (shown.length > LIMIT ? ` · se muestran ${LIMIT} de ${shown.length.toLocaleString()}; afina la búsqueda` : ''); };
   function draw() {
@@ -44,7 +45,25 @@ export async function valueFilterDialog(table) {
     }));
     status();
   }
-  function load() { values = distinctValues(table, +colSel.value); selected.clear(); bulkInput.value = ''; bulkStatus.textContent = ''; draw(); }
+  async function load() {
+    const token = ++loadToken;
+    loadError = null;
+    selected.clear();
+    bulkInput.value = '';
+    bulkStatus.textContent = '';
+    info.textContent = 'Calculando valores únicos…';
+    try {
+      const result = await distinctValuesAsync(table, +colSel.value);
+      if (token !== loadToken) return;
+      values = result;
+      draw();
+    } catch (error) {
+      if (token !== loadToken) return;
+      loadError = error;
+      info.textContent = `No se pudieron analizar los valores: ${error.message || error}`;
+      list.replaceChildren();
+    }
+  }
   const all = el('button', 'btn btn-sm', 'Marcar valores para eliminar'), none = el('button', 'btn btn-sm', 'Quitar selección');
   all.type = none.type = 'button';
   all.onclick = () => { shown.forEach(([v]) => selected.add(v)); draw(); };
@@ -64,15 +83,19 @@ export async function valueFilterDialog(table) {
     draw();
     markBulkMatches();
   };
-  colSel.onchange = load; bulkInput.oninput = draw;
+  colSel.onchange = () => { pendingLoad = load(); }; bulkInput.oninput = draw;
   const top = el('div', 'filter-controls'); const l = el('label'); l.append('Columna a filtrar ', colSel); top.append(l);
   valuesPanel.append(list); selectionLayout.append(bulk, valuesPanel);
-  body.append(top, info, selectionLayout, selectionActions); load();
+  body.append(top, info, selectionLayout, selectionActions);
   const listHeightObserver = matchListHeight(selectionLayout, bulk);
-  const ok = await openModal({ title: 'Filtrar base', description: 'Los registros coincidentes se eliminarán de la hoja activa. El estado original queda disponible en Restaurar.',
+  const modalResult = openModal({ title: 'Filtrar base', description: 'Los registros coincidentes se eliminarán de la hoja activa. El estado original queda disponible en Restaurar.',
     body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Aplicar filtro', value: true, primary: true }] });
+  pendingLoad = load();
+  const ok = await modalResult;
+  await pendingLoad;
   listHeightObserver.disconnect();
+  if (loadError) throw loadError;
   return ok ? { col: +colSel.value, values: new Set(selected) } : null;
 }
 
@@ -84,24 +107,31 @@ export async function phonePrefixDialog(table) {
   let selectedColumn = columns[0]?.[0] ?? 0;
   const info = el('p', 'hint');
   const preview = el('div', 'hint');
-  const count = value => {
-    let digits = 0;
-    for (const char of String(value ?? '')) {
-      if (char >= '0' && char <= '9' && ++digits > 10) return digits;
-    }
-    return digits;
-  };
-  const update = () => {
+  let updateToken = 0, changes = { indexes: [], values: [] }, pendingUpdate = Promise.resolve();
+  const update = async () => {
+    const token = ++updateToken;
     const idx = +selectedColumn;
-    let affected = 0, example = null;
-    for (const row of table.rows) {
+    const nextChanges = { indexes: [], values: [] };
+    let example = null, deadline = performance.now() + 40;
+    info.textContent = 'Analizando registros…';
+    for (let index = 0; index < table.rows.length; index++) {
+      const row = table.rows[index];
       const value = row.v[idx];
-      if (count(value) > 10) {
-        affected++;
+      const cleaned = stripFirstTwoDigits(value);
+      if (cleaned !== value) {
+        nextChanges.indexes.push(index);
+        nextChanges.values.push(cleaned);
         if (example === null) example = value;
       }
+      if ((index & 63) === 0 && performance.now() >= deadline) {
+        await yieldToMain();
+        if (token !== updateToken) return;
+        deadline = performance.now() + 40;
+      }
     }
-    info.textContent = `${affected.toLocaleString()} de ${table.rows.length.toLocaleString()} registros tienen más de 10 dígitos y perderán sus primeros 2.`;
+    if (token !== updateToken) return;
+    changes = nextChanges;
+    info.textContent = `${changes.indexes.length.toLocaleString()} de ${table.rows.length.toLocaleString()} registros tienen más de 10 dígitos y perderán sus primeros 2.`;
     preview.textContent = example == null ? 'No hay valores que cumplan esta regla.' : `Ejemplo: ${example} → ${stripFirstTwoDigits(example)}`;
   };
   const drawColumns = () => {
@@ -110,7 +140,7 @@ export async function phonePrefixDialog(table) {
     picker.replaceChildren(...matches.map(([index, name]) => {
       const option = el('button', `column-picker-option${index === selectedColumn ? ' is-selected' : ''}`, name);
       option.type = 'button'; option.setAttribute('role', 'option'); option.setAttribute('aria-selected', String(index === selectedColumn));
-      option.onclick = () => { selectedColumn = index; drawColumns(); update(); };
+      option.onclick = () => { selectedColumn = index; drawColumns(); pendingUpdate = update(); };
       return option;
     }));
   };
@@ -118,11 +148,13 @@ export async function phonePrefixDialog(table) {
   const searchLabel = el('label', 'column-picker-search-label', 'Buscar columna celular'); searchLabel.append(columnSearch);
   body.append(searchLabel, picker, info, preview);
   drawColumns();
-  update();
-  const ok = await openModal({ title: 'Quitar prefijo', description: 'Se quitarán dos dígitos iniciales de valores con más de 10 dígitos.',
+  const modalResult = openModal({ title: 'Quitar prefijo', description: 'Se quitarán dos dígitos iniciales de valores con más de 10 dígitos.',
     body,
     actions: [{ label: 'Cancelar', value: false }, { label: 'Aplicar regla', value: true, primary: true }] });
-  return ok ? { col: +selectedColumn } : null;
+  pendingUpdate = update();
+  const ok = await modalResult;
+  await pendingUpdate;
+  return ok ? { col: +selectedColumn, changes } : null;
 }
 
 export function stripFirstTwoDigits(value) {

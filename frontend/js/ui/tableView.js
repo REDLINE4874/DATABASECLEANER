@@ -1,3 +1,5 @@
+import { sortRowIndexes, SORT_WORKER_THRESHOLD } from '../services/sortService.js';
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const ROW_NUMBER_WIDTH = 96;
 const MAX_UNPAGINATED_ROWS = 500;
@@ -174,7 +176,8 @@ export function buildTableEl(columns, valueRows, firstNumber = 1, onSort = null,
 export class TableView {
   constructor(root) {
     this.root = root; this.pageSize = 100; this.page = 0; this.sort = null; this.table = null; this.order = []; this.highlight = null;
-    this.onEdit = null; this.onEditHeader = null; this.onSelectionChange = null; this.selectedRowIds = new Set();
+    this.onEdit = null; this.onEditHeader = null; this.onSelectionChange = null; this.onError = null; this.selectedRowIds = new Set();
+    this.sortRequest = 0; this.sortPending = false;
     this.scroll = el('div', 'table-scroll'); this.scroll.tabIndex = 0;
     this.scroll.setAttribute('role', 'region'); this.scroll.setAttribute('aria-label', 'Tabla de datos');
     this.scroll.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown ArrowLeft ArrowRight');
@@ -251,6 +254,8 @@ export class TableView {
   pages() { return Math.max(1, Math.ceil(this.order.length / (this.pageSize || this.order.length || 1))); }
   go(p) { this.page = Math.min(Math.max(0, p), this.pages() - 1); this.render(); }
   setTable(table) {
+    this.sortRequest++;
+    this.sortPending = false;
     const changed = this.table !== table;
     if (this.table?.id !== table?.id) this.selectedRowIds.clear();
     this.table = table; this.page = 0; this.sort = null; this.order = table ? table.rows : [];
@@ -277,12 +282,42 @@ export class TableView {
     }
     this.render();
   }
-  sortBy(col) {
+  async sortBy(col) {
+    if (this.sortPending) return;
     const cur = this.sort && this.sort.col === col ? this.sort.dir : null;
+    const previousSort = this.sort, previousOrder = this.order;
     this.sort = cur === null ? { col, dir: 'asc' } : cur === 'asc' ? { col, dir: 'desc' } : null;
-    if (!this.sort) this.order = this.table.rows;
-    else { const k = this.sort.dir === 'asc' ? 1 : -1;
-      this.order = this.table.rows.slice().sort((a, b) => k * collator.compare(a.v[col], b.v[col])); }
+    if (!this.sort) {
+      this.order = this.table.rows;
+      this.page = 0;
+      this.render();
+      return;
+    }
+
+    const table = this.table, rows = table.rows;
+    const direction = this.sort.dir === 'asc' ? 1 : -1;
+    if (rows.length >= SORT_WORKER_THRESHOLD && typeof Worker !== 'undefined') {
+      const request = ++this.sortRequest;
+      this.sortPending = true;
+      this.info.textContent = `Ordenando ${rows.length.toLocaleString()} registros…`;
+      this.btns.forEach(button => { button.disabled = true; });
+      try {
+        const indexes = await sortRowIndexes(rows, col, direction);
+        if (request !== this.sortRequest || this.table !== table) return;
+        this.order = indexes.map(index => rows[index]);
+      } catch (error) {
+        if (request !== this.sortRequest) return;
+        this.sort = previousSort;
+        this.order = previousOrder;
+        this.onError?.(error);
+      } finally {
+        if (request === this.sortRequest) {
+          this.sortPending = false;
+        }
+      }
+    } else {
+      this.order = rows.slice().sort((a, b) => direction * collator.compare(a.v[col], b.v[col]));
+    }
     this.page = 0; this.render();
   }
   render() {

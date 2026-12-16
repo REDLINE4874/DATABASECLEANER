@@ -21,9 +21,20 @@ test('numéricos ignoran texto no numérico; AND/OR', () => {
 });
 test('filtrar no modifica la tabla', () => { f([{ col: 0, op: 'eq', value: 'Ana' }]); assert.equal(t.rows.length, 4); });
 
-import { distinctValues, filterByValues } from '../frontend/js/services/filterService.js';
+import { distinctValues, distinctValuesFromValues, filterByValues, partitionByValues } from '../frontend/js/services/filterService.js';
 test('filtro por valores: tuplas completas, coincidencia exacta y valores vacíos', () => {
   assert.deepEqual(distinctValues(t, 0).map(([v, n]) => [v, n]), [['Ana', 1], ['ana', 1], ['Beto', 1], ['Cris', 1]]);
   const rows = filterByValues(t, 1, new Set(['', '5']));
   assert.deepEqual(rows.map(r => r.v), [['ana', ''], ['Beto', '5']]);
+});
+test('agrupa valores repetidos sin perder la ordenación natural', () => {
+  assert.deepEqual(distinctValuesFromValues(['10', '2', '10', '']), [
+    ['', 1], ['2', 1], ['10', 2],
+  ]);
+});
+test('divide filas conservadas y eliminadas en un solo recorrido', () => {
+  const partition = partitionByValues(t, 1, new Set(['', '5']));
+  assert.deepEqual(partition.kept.map(row => row.v[0]), ['Ana', 'Cris']);
+  assert.equal(partition.removedCount, 2);
+  assert.equal(partition.removedEmptyCells, 1);
 });

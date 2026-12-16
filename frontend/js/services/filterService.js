@@ -1,5 +1,9 @@
+import { runDataOperation } from './dataOperationWorkerClient.js';
+import { mapInChunks, yieldToMain } from './taskScheduler.js';
+
 // Los filtros devuelven referencias a las filas coincidentes; no eliminan ni copian datos.
 const num = s => { const t = String(s).trim(); return t === '' ? NaN : Number(t); };
+const DISTINCT_WORKER_THRESHOLD = 20000;
 
 function test(c, cell) {
   const low = s => (c.ci ? String(s).toLowerCase() : String(s));
@@ -29,11 +33,52 @@ export function filterRows(table, { conditions, logic = 'AND' }) {
 
 /** Valores distintos de una columna con su cantidad de registros, ordenados de forma natural. */
 export function distinctValues(table, col) {
+  return distinctValuesFromValues(table.rows.map(row => row.v[col] ?? ''));
+}
+
+export function distinctValuesFromValues(values) {
   const m = new Map();
-  for (const r of table.rows) { const v = r.v[col] ?? ''; m.set(v, (m.get(v) || 0) + 1); }
+  for (const value of values) m.set(value, (m.get(value) || 0) + 1);
   const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   return [...m.entries()].sort((a, b) => coll.compare(a[0], b[0]));
 }
 
+export async function distinctValuesAsync(table, col) {
+  if (table.rows.length < DISTINCT_WORKER_THRESHOLD || typeof Worker === 'undefined') {
+    return distinctValues(table, col);
+  }
+  const values = await mapInChunks(table.rows, row => row.v[col] ?? '');
+  return runDataOperation({ type: 'distinct-values', values });
+}
+
 /** Filtra las filas cuyos valores de la columna no están seleccionados para eliminar. Coincidencia exacta. */
 export const filterByValues = (table, col, values) => table.rows.filter(r => !values.has(r.v[col] ?? ''));
+
+const addPartitionRow = (result, row, col, values) => {
+  if (!values.has(row.v[col] ?? '')) {
+    result.kept.push(row);
+    return;
+  }
+  result.removedCount++;
+  for (const value of row.v) if (value === '') result.removedEmptyCells++;
+};
+const emptyPartition = () => ({ kept: [], removedCount: 0, removedEmptyCells: 0 });
+
+export function partitionByValues(table, col, values) {
+  const result = emptyPartition();
+  for (const row of table.rows) addPartitionRow(result, row, col, values);
+  return result;
+}
+
+export async function partitionByValuesAsync(table, col, values) {
+  const result = emptyPartition();
+  let deadline = performance.now() + 40;
+  for (let index = 0; index < table.rows.length; index++) {
+    addPartitionRow(result, table.rows[index], col, values);
+    if ((index & 63) === 0 && performance.now() >= deadline) {
+      await yieldToMain();
+      deadline = performance.now() + 40;
+    }
+  }
+  return result;
+}

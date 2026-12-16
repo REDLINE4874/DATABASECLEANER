@@ -1,16 +1,57 @@
 // La clave es JSON.stringify de los valores: inequívoca aunque los datos contengan cualquier carácter.
-export function findDuplicates(table, { cols = [], ignoreCase = false, ignoreEmpty = true } = {}) {
-  const idx = cols.length ? cols : table.columns.map(c => c.index);
+import { runDataOperation } from './dataOperationWorkerClient.js';
+import { mapInChunks } from './taskScheduler.js';
+
+export const DUPLICATE_WORKER_THRESHOLD = 20000;
+
+export function findDuplicateIndexes(values, { ignoreCase = false, ignoreEmpty = true } = {}) {
   const map = new Map();
-  for (const r of table.rows) {
-    const vals = idx.map(i => (ignoreCase ? r.v[i].toLowerCase() : r.v[i]));
+  for (let index = 0; index < values.length; index++) {
+    const vals = values[index];
+    if (ignoreCase) {
+      for (let i = 0; i < vals.length; i++) vals[i] = vals[i].toLowerCase();
+    }
     if (ignoreEmpty && vals.every(v => v === '')) continue;
-    const k = JSON.stringify(vals);
-    const g = map.get(k); g ? g.push(r) : map.set(k, [r]);
+    const key = JSON.stringify(vals);
+    const existing = map.get(key);
+    if (existing === undefined) {
+      map.set(key, index);
+      continue;
+    }
+    if (Array.isArray(existing)) existing.push(index);
+    else map.set(key, [existing, index]);
   }
-  const groups = [...map.values()].filter(g => g.length > 1);
+  const groups = [];
+  for (const group of map.values()) if (Array.isArray(group)) groups.push(group);
   const involved = groups.reduce((n, g) => n + g.length, 0);
   return { groups, stats: { groups: groups.length, involved, excess: involved - groups.length } };
+}
+
+export function findDuplicates(table, { cols = [], ...options } = {}) {
+  const indexes = cols.length ? cols : table.columns.map(column => column.index);
+  const values = table.rows.map(row => indexes.map(index => row.v[index]));
+  const result = findDuplicateIndexes(values, options);
+  return { ...result, groups: result.groups.map(group => group.map(index => table.rows[index])) };
+}
+
+export async function findDuplicatesAsync(table, options = {}) {
+  if (table.rows.length < DUPLICATE_WORKER_THRESHOLD || typeof Worker === 'undefined') {
+    return findDuplicates(table, options);
+  }
+
+  const indexes = options.cols?.length
+    ? options.cols
+    : table.columns.map(column => column.index);
+  const values = await mapInChunks(table.rows, row => indexes.map(index => row.v[index]));
+  const result = await runDataOperation({
+    type: 'duplicates',
+    values,
+    options: { ignoreCase: options.ignoreCase, ignoreEmpty: options.ignoreEmpty },
+  });
+  return {
+    ...result,
+    groups: result.groups.map(group => group.map(index => table.rows[index])),
+  };
 }
 
 /** Filas a eliminar según la fila que se debe conservar en cada grupo. */
@@ -36,7 +77,14 @@ export const rowsToRemove = (groups, keep, manualSelections = null) => {
         (count, value) => count + (String(value ?? '').trim() === '' ? 0 : 1),
         0,
       );
-      const keepRow = group.reduce((best, row) => countFilled(row) > countFilled(best) ? row : best);
+      let keepRow = group[0], bestCount = countFilled(keepRow);
+      for (let index = 1; index < group.length; index++) {
+        const row = group[index], count = countFilled(row);
+        if (count > bestCount) {
+          keepRow = row;
+          bestCount = count;
+        }
+      }
       return group.filter(row => row.id !== keepRow.id);
     });
   }
