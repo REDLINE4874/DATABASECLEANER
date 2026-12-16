@@ -103,6 +103,19 @@ test('las tablas de resultados tienen filas y columnas independientes y se puede
   assert.equal(dataStore.getActive().id, work.id);
 });
 
+test('reutiliza estadísticas mientras la tabla no cambia y las invalida al editar una celda', () => {
+  load();
+  const table = dataStore.getWorkTable();
+  const initialStats = dataStore.getTableStats(table.id);
+  assert.strictEqual(dataStore.getTableStats(table.id), initialStats);
+
+  dataStore.setCell(table.rows[0].id, 0, 'editado', table.id);
+
+  const updatedStats = dataStore.getTableStats(table.id);
+  assert.notStrictEqual(updatedStats, initialStats);
+  assert.deepEqual(updatedStats, { rows: 4, columns: 1, cells: 4, empty: 0, completeness: 100 });
+});
+
 test('varias bases a la vez: cambiar de base y deshacer en la base correcta', () => {
   dataStore.load({ fileName: 'A' }, createColumns(['a']), createRows([['1'], ['2'], ['3']]));
   const idA = dataStore.getCurrentBaseId();

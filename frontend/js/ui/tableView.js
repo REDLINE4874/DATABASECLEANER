@@ -1,5 +1,7 @@
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const ROW_NUMBER_WIDTH = 96;
+const MAX_UNPAGINATED_ROWS = 500;
+const COLUMN_WIDTH_SAMPLE_SIZE = 100;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 function editInPlace(cell, initialValue, label, onCommit) {
@@ -203,7 +205,10 @@ export class TableView {
                  mk('Siguiente ›', () => this.go(this.page + 1)), mk('Última »', () => this.go(this.pages() - 1))];
     const sel = el('select'); sel.setAttribute('aria-label', 'Filas por página');
     [100, 500].forEach(n => sel.append(new Option(`${n} por página`, n, n === 100, n === 100)));
-    sel.append(new Option('Todos los valores', 'all'));
+    this.allRowsOption = new Option(`Todos los valores (máx. ${MAX_UNPAGINATED_ROWS})`, 'all');
+    this.allRowsOption.title = `La vista sin paginar está limitada a ${MAX_UNPAGINATED_ROWS} registros para mantener la tabla ágil.`;
+    sel.append(this.allRowsOption);
+    this.pageSizeSelect = sel;
     sel.onchange = () => {
       this.pageSize = sel.value === 'all' ? null : +sel.value;
       this.page = 0;
@@ -246,14 +251,30 @@ export class TableView {
   pages() { return Math.max(1, Math.ceil(this.order.length / (this.pageSize || this.order.length || 1))); }
   go(p) { this.page = Math.min(Math.max(0, p), this.pages() - 1); this.render(); }
   setTable(table) {
+    const changed = this.table !== table;
     if (this.table?.id !== table?.id) this.selectedRowIds.clear();
     this.table = table; this.page = 0; this.sort = null; this.order = table ? table.rows : [];
-    if (table) {
+    if (table && this.selectedRowIds.size) {
       const rowIds = new Set(table.rows.map(row => row.id));
       for (const rowId of this.selectedRowIds) if (!rowIds.has(rowId)) this.selectedRowIds.delete(rowId);
     }
     this.onSelectionChange?.(this.selectedRowIds.size);
-    this.columnWidths = table ? this.measureColumnWidths(this.table.view || this.table.columns, table.rows) : null;
+    if (table) {
+      this.allRowsOption.disabled = table.rows.length > MAX_UNPAGINATED_ROWS;
+      if (this.allRowsOption.disabled && this.pageSize === null) {
+        this.pageSize = 500;
+        this.pageSizeSelect.value = '500';
+      }
+      if (changed) {
+        this.columnWidths = this.measureColumnWidths(
+          table.view || table.columns,
+          table.rows.slice(0, COLUMN_WIDTH_SAMPLE_SIZE),
+        );
+      }
+    } else {
+      this.allRowsOption.disabled = false;
+      this.columnWidths = null;
+    }
     this.render();
   }
   sortBy(col) {

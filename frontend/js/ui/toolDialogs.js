@@ -84,12 +84,24 @@ export async function phonePrefixDialog(table) {
   let selectedColumn = columns[0]?.[0] ?? 0;
   const info = el('p', 'hint');
   const preview = el('div', 'hint');
-  const count = value => (String(value ?? '').match(/\d/g) || []).length;
+  const count = value => {
+    let digits = 0;
+    for (const char of String(value ?? '')) {
+      if (char >= '0' && char <= '9' && ++digits > 10) return digits;
+    }
+    return digits;
+  };
   const update = () => {
     const idx = +selectedColumn;
-    const affected = table.rows.filter(row => count(row.v[idx]) > 10).length;
+    let affected = 0, example = null;
+    for (const row of table.rows) {
+      const value = row.v[idx];
+      if (count(value) > 10) {
+        affected++;
+        if (example === null) example = value;
+      }
+    }
     info.textContent = `${affected.toLocaleString()} de ${table.rows.length.toLocaleString()} registros tienen más de 10 dígitos y perderán sus primeros 2.`;
-    const example = table.rows.find(row => count(row.v[idx]) > 10)?.v[idx];
     preview.textContent = example == null ? 'No hay valores que cumplan esta regla.' : `Ejemplo: ${example} → ${stripFirstTwoDigits(example)}`;
   };
   const drawColumns = () => {
@@ -115,13 +127,15 @@ export async function phonePrefixDialog(table) {
 
 export function stripFirstTwoDigits(value) {
   const text = String(value ?? '');
-  if ((text.match(/\d/g) || []).length <= 10) return value;
-  let removed = 0, end = 0;
-  while (end < text.length && removed < 2) {
-    if (/\d/.test(text[end])) removed++;
-    end++;
+  let digits = 0, end = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] >= '0' && text[index] <= '9') {
+      digits++;
+      if (digits === 2) end = index + 1;
+      if (digits > 10) return text.slice(end).replace(/^[^\d]*/, '');
+    }
   }
-  return text.slice(end).replace(/^[^\d]*/, '');
+  return value;
 }
 
 export async function duplicateDialog(columns) {

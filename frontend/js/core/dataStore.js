@@ -3,8 +3,13 @@
 import { createColumns, createRows, createTable, computeStats, uniqueHeaders } from './dataModel.js';
 
 const bases = [], listeners = new Set();
+const statsCache = new WeakMap();
 let state = null, seq = 0;
 const emit = () => listeners.forEach(fn => fn());
+const getCachedStats = table => {
+  if (!statsCache.has(table)) statsCache.set(table, computeStats(table));
+  return statsCache.get(table);
+};
 const snapshotTable = table => Object.freeze({
   columns: table.columns,
   rows: Object.freeze(table.rows.slice()),
@@ -107,11 +112,11 @@ export const dataStore = {
     return createColumns(uniqueHeaders(table.rows[0].v).names);
   },
   getWorkTable: () => state?.work,
-  getStats() { return state ? (state.stats ||= computeStats(state.work)) : null; },
+  getStats() { return state ? (state.stats ||= getCachedStats(state.work)) : null; },
   getTableStats(id = state.activeId) {
     const table = getTable(state, id);
     if (!table) throw new Error(`No se encontró la tabla seleccionada: ${id}`);
-    return computeStats(table);
+    return table.id === state.work.id ? this.getStats() : getCachedStats(table);
   },
   getTables: () => [state.work, ...state.tables],
   getActive() { return this.getTables().find(t => t.id === state.activeId) || state.work; },
@@ -164,16 +169,19 @@ export const dataStore = {
   setCell(rowId, columnIndex, value, tableId = state.activeId) {
     const table = getTable(state, tableId);
     if (!table) throw new Error(`No se encontró la tabla seleccionada: ${tableId}`);
-    const row = table.rows.find(item => String(item.id) === String(rowId));
-    if (!row) throw new Error(`No se encontró el registro seleccionado: ${rowId}`);
     if (!table.columns.some(column => column.index === columnIndex)) {
       throw new RangeError(`No se encontró la columna seleccionada: ${columnIndex}`);
     }
+    let found = false;
+    const rows = table.rows.map(item => {
+      if (String(item.id) !== String(rowId)) return item;
+      found = true;
+      return { ...item, v: item.v.map((currentValue, index) => index === columnIndex ? String(value) : currentValue) };
+    });
+    if (!found) throw new Error(`No se encontró el registro seleccionado: ${rowId}`);
     updateTable(state, tableId, current => ({
       ...current,
-      rows: current.rows.map(item => String(item.id) === String(rowId)
-        ? { ...item, v: item.v.map((currentValue, index) => index === columnIndex ? String(value) : currentValue) }
-        : item),
+      rows,
     }));
   },
   renameColumn(columnIndex, name, tableId = state.activeId) {
